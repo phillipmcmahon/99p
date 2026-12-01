@@ -1,7 +1,7 @@
 # 99passwords menu bar app
 
 SwiftUI + AppKit, linked to the Rust core through `crates/ffi/` (C ABI, `p99.h`).
-A Swift package, no Xcode project.
+Build with stable Rust (including Cargo) and the Xcode Command Line Tools.
 
 ```sh
 macos/build-app.sh                 # builds "macos/build/99passwords.app"
@@ -13,15 +13,28 @@ open macos/build/99passwords.app
 - With a YubiKey 5 plugged in, "Set up this YubiKey" then "Create vault" provisions it (slot 0x82, new
   PIN and PIV management key: use a key whose PIV application you don't need).
 - Chrome: load `extension/` unpacked. The app writes the native host manifest at
-  launch and the bridge lives in `Contents/MacOS/99p-bridge`. Click the
-  extension icon (or Cmd+Shift+L) on a login page.
+  launch and the bridge lives in `Contents/MacOS/99p-bridge`. Reload the
+  extension from the same checkout as the app and refresh open login pages.
+  Press Cmd+Shift+L on an HTTPS login page on port 443. Save each hostname
+  explicitly on the entry. See the [extension guide](../extension/README.md).
 - The gear in the footer opens **Settings**: auto-lock, **Clone my YubiKey**
   (clone the vault to an empty second YubiKey, sync one that is behind),
   encrypted `.99p` backup files with an optional recovery key, and plaintext
   CSV/JSON import and export (written 0600 behind a warning).
 - Every multi-APDU operation (unlock, save, clone, sync, import) runs in one
-  PC/SC transaction per card, so other apps cannot interleave with it.
+  PC/SC transaction per card. If the card's committed bank changed since
+  unlock, a write fails. Lock and unlock the key before retrying.
 - Locks on: the lock button, idle time (5 min by default, set in Settings),
   sleep, screen lock, and YubiKey removal.
   Copied secrets are marked concealed and cleared after 30 s.
 - Tests of the Swift wrapper and the bridge server: `cargo build -p p99-ffi --release && scripts/swift-tests.sh`.
+
+## Vault upgrades
+
+Newly provisioned keys use Argon2id. To move a legacy vault, use **Settings →
+Save a backup file** with a recovery key and **Restore a backup file** on a
+fresh dedicated YubiKey. Restore with the old passphrase and the backup's
+recovery key. Check the destination has room before importing. The app
+creates new vaults in A/B mode and has no single-bank switch. See the
+[fork update notes](../docs/releases/unreleased.md) and the
+[backup procedure](../docs/SPEC.md#131-99p-encrypted).
