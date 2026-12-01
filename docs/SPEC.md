@@ -30,8 +30,8 @@ and management key · 9 Save, load, tearing, clones · 10 Favicon cache ·
   `chacha20poly1305 0.11`, `p256 0.14` (arithmetic, ecdh), `hkdf 0.13`,
   `hmac 0.13`, `sha2 0.11`, `sha1 0.11` (TOTP only), `aes 0.9` / `des 0.9` (management-key auth only),
   `zeroize 1.9` (no derive), `getrandom 0.4`, `miniz_oxide 0.9`.
-  No password-stretching KDF: the card's PIN counter limits guessing (§5.1).
-  Total: 59 crates in `cargo tree`, none of them proc-macros.
+  RustCrypto Argon2 implements the memory-hard passphrase derivation (§5.1).
+  The core has no proc-macro dependencies.
 - FFI is a hand-written plain C ABI (§11), not UniFFI: UniFFI pulls in
   `syn`/proc-macros, a scaffolding generator and a runtime, which conflicts
   with the minimal, auditable goal. The surface the app needs is small (~20
@@ -129,7 +129,7 @@ of object `bank_base + i`. There is no per-chunk header: integrity comes from
 | 7 | 1 | PIV `slot` of the vault key (0x82) |
 | 8 | 16 | `vault_uuid` |
 | 24 | 8 | `revision` (u64) |
-| 32 | 1 | `kdf_id`: 2 = HKDF-SHA256, no stretching (§5.1) |
+| 32 | 1 | `kdf_id`: 2 = legacy HKDF-SHA256, 3 = Argon2id (§5.1) |
 | 33 | 11 | reserved, 0 (were Argon2 parameters under `kdf_id` 1) |
 | 44 | 16 | `salt` |
 | 60 | 8 | `card_fpr` = SHA-256(card pubkey, SEC1 uncompressed)[0..8] |
@@ -147,7 +147,7 @@ of object `bank_base + i`. There is no per-chunk header: integrity comes from
   therefore authenticated, so an older bank relabelled with a higher revision
   does not decrypt.
 - A decoder MUST reject: unknown magic, `container_v` > 1 (read-only "newer
-  version" error), `kdf_id` ≠ 2,
+  version" error), unknown `kdf_id`,
   `ct_len` = 0, not a multiple of 1024 or larger than the bank allows, and
   non-zero reserved bytes.
 
@@ -159,11 +159,15 @@ of object `bank_base + i`. There is no per-chunk header: integrity comes from
 - `pass`: master passphrase as UTF-8. The app NFC-normalises it before it
   crosses the FFI (`precomposedStringWithCanonicalMapping`); the core does not
   normalise.
-- `P = HKDF-SHA256(salt = salt, ikm = pass, info = "99p/v1/pass")`. The
-  salt is random per vault and changes only when the passphrase changes.
-  There is **no stretching** (Argon2 was dropped): every guess has to go
-  through the card's PIN check, and the card blocks for good after 255 wrong
-  ones (§8.1, §14), so a slow KDF would only slow down honest unlocks.
+- The 16-byte salt is random per vault. New provisioning uses `kdf_id = 3`.
+  Derive the 32-byte `P` with Argon2id v1.3, 65,536 KiB of memory, three
+  passes and four lanes. These parameters are fixed by ID 3. A file or card
+  cannot supply its own resource limits. The working memory is wiped on
+  return. `P` uses the same page-locking and zeroisation as other secrets.
+- Existing `kdf_id = 2` vaults and exports continue to derive
+  `P = HKDF-SHA256(salt = salt, ikm = pass, info = "99p/v1/pass")`. Saves,
+  clones and exports retain the vault's current KDF ID and salt. Use the
+  recovery workflow in §13.1 to migrate a legacy vault or rotate a passphrase.
 - `PIN = map(HKDF-SHA256(salt = "99p/v1/pin", ikm = P, info = "")[0..8])`,
   each byte `b` becoming `ALPHABET[b & 63]` with
   `ALPHABET = A–Z a–z 0–9 - _` (48 bits). The card's PIV PIN is 6 to 8
@@ -676,7 +680,7 @@ Extension to app:
 
 ```
 "99PX" | container_v u16 = 1 | flags u8 | reserved u8 | vault_uuid[16] | revision u64
-| kdf_id u8 = 2 | reserved[11] | salt[16]
+| kdf_id u8 (2 = legacy HKDF-SHA256, 3 = Argon2id) | reserved[11] | salt[16]
 | recipient_count u8 | recipients[n] | payload_nonce[12] | ct_len u32 | ciphertext
 recipient = type u8 (1 YubiKey, 2 recovery key) | id[8] | eph_pub[33] | wrap_nonce[12] | wrapped_dek[48]   (102 bytes)
 ```
@@ -689,14 +693,33 @@ recipient = type u8 (1 YubiKey, 2 recovery key) | id[8] | eph_pub[33] | wrap_non
   (SHA-256(R)[0..2]); `id = SHA-256("99p/v1/rk-id" || R)[0..8]`; eph_pub is all
   zero; `KEK = HKDF(salt = "99p/v1/recovery", ikm = R || P, info = vault_uuid)`.
   **The recovery key also needs the passphrase** (two factors: paper plus
-  memory). Without stretching, someone holding the file and this recovery
-  key can guess the passphrase offline at full speed. (This file recovery
-  key is separate from the YubiKey PIN; YubiKeys have no PUK.)
+  memory). Someone holding both the export and its recovery key can test
+  passphrase guesses offline. ID 3 charges the Argon2id cost per guess.
+  ID 2 has only HKDF. The file recovery key is separate from the card's PUK.
 - AAD for each wrap: every byte before `recipients`, plus the recipient's
   first 54 bytes. Payload AAD: every byte before the ciphertext. The plaintext
   format is §6.1, without the 1 KiB padding requirement.
 - Import of `.99p`: unlock with a known card (touch) or a recovery key, then
-  merge (§9.4) or replace.
+  merge entries (§9.4). The destination keeps its own card identities, PIN,
+  UUID and KDF.
+
+To migrate an existing vault to Argon2id or rotate its passphrase:
+
+1. Unlock the existing vault and export a `.99p` file with a recovery key.
+   Keep that key separate from the export.
+2. Provision a fresh dedicated YubiKey with the patched app and a new
+   passphrase. New vaults use ID 3. Leave the original card provisioned
+   until you have verified the migration.
+3. Open the new vault and restore the export using the old vault's
+   passphrase and the file recovery key. The import must fit the new
+   vault's configured layout. Match the expected live entry count, then
+   lock, unlock and check that the entries open.
+4. Create a fresh encrypted backup and rebuild any backup YubiKeys from the
+   new vault. Old cards and exports still protect their historical contents
+   with their old PIN and KDF. Retire them according to your backup needs.
+
+ID 3 cards and exports require a build supporting ID 3. The app does not
+rewrite a live card's PIN during the migration.
 
 ### 13.2 Plaintext (behind a typed confirmation and a warning)
 
@@ -721,7 +744,7 @@ recipient = type u8 (1 YubiKey, 2 recovery key) | id[8] | eph_pub[33] | wrap_non
 | Malware on the Mac, key plugged in, vault locked | **the ciphertext** (PIV data objects are readable without PIN) | `Z`: ECDH needs the PIN and a touch |
 | Same, vault unlocked | process memory, so everything (same-user code execution is out of scope); clipboard | |
 | Steals the YubiKey | ciphertext, unlimited touches, **255 passphrase guesses** checked by the card, then the vault on it is gone | `Z` for any guess the card refuses, so no offline guessing |
-| Extracts the key from the chip (lab attack, firmware bug) | `Z`, then offline guessing at SHA-256 speed | nothing, if the passphrase is weak |
+| Extracts the key from the chip (lab attack, firmware bug) | `Z`, then offline guessing at the cost of the configured KDF | nothing, if the passphrase is weak |
 | Network | nothing; the core has no network code | |
 
 1. **The PIN turns passphrase guessing into an online attack.** In earlier
@@ -729,16 +752,14 @@ recipient = type u8 (1 YubiKey, 2 recovery key) | id[8] | eph_pub[33] | wrap_non
    bank and every guess after that ran offline (ECDH is linear, so no public
    tweak to `E` can force one touch per guess). Now the PIN is derived from
    the passphrase and the key has PIN policy ALWAYS, so each guess must be
-   checked by the card, which blocks after 255 wrong ones. The touch still
+   checked by the card when only the card and its stored data are exposed.
+   The card blocks after 255 wrong guesses. The touch still
    defends against remote attackers, who can now neither touch nor know the
    PIN.
-2. **No PUK, no Argon2.** The PUK is blocked at provisioning, so nobody,
-   the owner included, can reset the PIN: the 255th wrong passphrase makes
-   the vault on that card unreadable for good (the app shows the count once
-   10 have been used). Backup keys and `.99p` exports are the only recovery.
-   With guessing capped at 255 by the card, Argon2 was dropped (§5.1). The
-   cost: if the card's secret is ever extracted from the chip, the
-   passphrase is all that remains and it can be guessed fast.
+2. **No PUK.** The PUK is blocked at provisioning. The owner cannot reset
+   the PIN on a blocked card. Backup keys and `.99p` exports provide
+   recovery. If the card's ECDH secret is extracted, the passphrase can be
+   guessed offline at the cost of the vault's KDF.
 3. `P` stays in the KEK (`HKDF(Z || P)`, unchanged): it costs nothing, keeps
    the bank and `.99p` formats stable, and means `Z` alone does not open
    the vault.
@@ -748,9 +769,11 @@ recipient = type u8 (1 YubiKey, 2 recovery key) | id[8] | eph_pub[33] | wrap_non
 5. Writing objects needs the management key, which only exists inside the
    vault. So without a prior unlock, malware cannot overwrite the vault with
    chosen content. It could delete objects only by resetting PIV (point 4).
-6. Malware that watches the PC/SC traffic during an unlock sees the derived
-   PIN. That gives it future ECDH (with a touch), but not `P`, since the PIN
-   is one-way from `P` and `P` is never sent to the card.
+6. A trace of the PC/SC traffic during unlock can expose the derived PIN.
+   Together with the readable salt, it becomes an offline passphrase
+   verifier. A correct guess still needs the card's ECDH result to decrypt
+   the vault, or a valid file recovery key to open a corresponding export.
+   Argon2id slows each guess for ID 3. ID 2 retains the legacy HKDF cost.
 7. Phishing: the host shown in the panel comes from the browser's tab URL
    through the service worker. Autofill is limited to the entry’s explicitly
    saved HTTPS hosts and the original document and form (§12.2).
