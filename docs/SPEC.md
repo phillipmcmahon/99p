@@ -61,15 +61,16 @@ user already has.
 - **A/B mode** (default): bank capacity 8 × 3052 = 24,416 bytes of image.
   After the 216-byte header and 1 KiB padding the ciphertext can be at most
   23 KiB (23,552 bytes), which is 23,536 bytes of compressed plaintext.
-- **Single-bank mode** (explicit opt-in, manifest flag): one bank spans
+- **Single-bank mode** (core setting and manifest flag): one bank spans
   `0x5FC210..17` then `0x5FC220..27`, 16 chunks, 48,832 bytes, so up to 47 KiB
-  of ciphertext. Writes overwrite the live vault and are **not tear-safe**; the
-  UI must say so and recommend a synced backup key.
+  of ciphertext. Writes overwrite the live bank and can leave it unreadable
+  if interrupted. The desktop apps and CLI provide no switch for this mode.
+  Use a verified backup for a vault configured with single-bank storage.
 - Measured (core `benchmark` test): 500 logins with 20-character random
   passwords, one in five with TOTP, need about 26 KB of ciphertext when their
   timestamps differ, so an A/B bank holds roughly 450 such entries. A bulk
-  import (shared timestamps) of 500 still fits A/B. Beyond that, single-bank
-  mode is the documented opt-in.
+  import (shared timestamps) of 500 still fits A/B in this benchmark.
+  Capacity varies with the data and available PIV storage.
 - Measured (core `capacity` test, saving one item at a time until full):
 
   | Content | A/B | Single-bank |
@@ -83,10 +84,11 @@ user already has.
 - If a write runs out of NVM partway (`6A84`) and may have overlapped the
   committed image, the core tries to restore the original bytes before
   returning the error. The same card transaction covers both operations.
-- The UI capacity meter shows `image_len / bank_capacity`. Warn at 80%. When a
-  save would not fit, refuse it and offer single-bank mode. The core reports
-  `Error::Capacity`; a `6A84` from the card (NVM full because of other
-  certificates) is reported the same way.
+- The UI capacity indicator uses the binary sizes of the padded ciphertext
+  and the layout's ciphertext limit. Additional PIV certificates or objects
+  may consume storage before that limit is reached. A raw body over 1 MiB,
+  a ciphertext over the layout limit, or a card reporting NVM full (`6A84`)
+  yields `Error::Capacity`.
 
 ## 3. Manifest (`0x5FC200`, 88 bytes)
 
@@ -239,9 +241,12 @@ console or remote disconnect. Locking an unlocked session also sends VERIFY with
 | … | | zero padding to `ct_len − 16` |
 
 `ct_len = 1024 · ceil((12 + body_len + 16) / 1024)`. Padding hides the entry
-count and the size of edits to within 1 KiB. The encoder refuses over-limit bodies before compression. Saves and encrypted
-exports also decode the framed payload before committing it. A reader with `schema_v` newer
-than it supports opens the vault **read-only**.
+count and the size of edits to within 1 KiB. For both card saves and encrypted
+exports, the writer checks the 1 MiB uncompressed body limit before compression.
+It then unpacks the framed payload and decodes the vault before sealing it.
+For uncompressed payloads, the reader also checks that `body_len == raw_len`.
+If the current reader can decode a newer `schema_v`, it opens the vault
+**read-only**.
 
 ### 6.2 TLV encoding
 
@@ -292,14 +297,17 @@ during a rotation, §8.2).
 
 ### 6.6 Hosts
 
-Stored normalised: lowercase ASCII, IDNA labels kept in punycode form as the
-browser reports them, no scheme, port, path, userinfo or trailing dot. The
-leading `www.` is kept as entered but ignored when matching. Request host
-`h` matches entry host `e` if `h == e` (rank 0) or `h` ends with `"." + e`
-(rank 1, subdomain). An entry for `example.com` therefore matches
-`app.example.com`, but not `example.com.evil.net`. Entries are never matched
-on registrable-domain heuristics alone (no public-suffix list in v1); the UI
-always shows "Fill into `<host>`?".
+Entries store lowercase ASCII hostnames, with IDNA labels in punycode. Scheme,
+port, path, userinfo and any trailing dot are removed when normalising a
+saved host. A leading `www.` stays in the saved value.
+
+The generic Rust host search ranks exact and subdomain matches, ignoring a
+leading `www.` for that search. The desktop apps apply a stricter check to
+browser fill requests. The browser must supply a canonical HTTPS origin on
+the default port and its hostname must equal a hostname stored on the login
+entry. For example, an entry for `example.com` does not authorise browser
+fills on `www.example.com` or `login.example.com` until those hosts are saved
+on the entry. See §12.2 for the document and form checks.
 
 ## 7. PIV APDU profile
 
@@ -419,25 +427,32 @@ the final block, but that is not guaranteed either. The design therefore
 partial) and does not depend on any single write being atomic, the manifest
 included. Phase 3 still tests on hardware what really happens (§15).
 
-### 9.2 Save algorithm (A/B mode)
+### 9.2 Save algorithm
 
-```
-0. In the card transaction, load the committed image again. Compare bank,
-   revision and digest with the session snapshot. If they differ, stop and
-   ask the user to unlock the current vault before retrying.
-r_new  = max(committed revision, target header revision, vault max) + 1
-target = the bank that is NOT the one in use (single-bank: the only bank)
-1. build image (§4, §5.2) with revision r_new, fresh head, ancestors = [old head] + ancestors[..31]
-2. authenticate the management key
-3. PUT DATA chunks 0..n-1 of target, in order; then delete target objects n..7 if present
-4. GET DATA every chunk; SHA-256 must equal image_digest (one retry, else fail)
-5. PUT DATA manifest {active_bank = target, revision = r_new, digest, ...}
-6. GET DATA manifest; it must match byte for byte
-7. only now report "saved" to the UI
-```
+0. Inside the card transaction, reload the committed image using §9.3.
+   Compare its bank number, revision and digest with the session snapshot.
+   A new card is expected to have no valid vault. A mismatch aborts the
+   write. Lock and unlock the current vault before retrying.
+1. Authenticate the management key. Select the inactive bank for A/B,
+   or bank A for a new vault or single-bank write. Calculate the new
+   revision as one more than the highest of the session revision, the
+   committed image revision and the target bank's parsed header revision.
+2. Record the sync revision for the cards written together. Encode, validate
+   and seal the vault using §6.1 and §5.2.
+3. Write the image to the target bank in chunk order and clear unused objects
+   in that layout.
+4. Read back the target image and compare it byte for byte with the sealed
+   image. Retry the read once on a mismatch. If that fails, abort the save.
+5. Write the new manifest.
+6. Read the manifest back and require a byte-for-byte match.
+7. Record the new bank, revision and digest as the session snapshot and
+   report success.
 
-The bank in use is never touched before step 5, so at any interruption the
-card holds a complete old vault, and from step 4 on also a complete new one.
+Ordinary A/B writes leave the committed bank untouched while the target bank
+is written. A single-bank write can overlap the committed image. If the card
+reports NVM full during an overlapping write, the core attempts to restore
+the previously read image in the same transaction. An interruption can
+still leave the sole bank unreadable.
 
 ### 9.3 Load algorithm
 
@@ -466,15 +481,16 @@ that the failure is detected (`NoValidVault`), not silently mixed.
 
 - Every card has its own non-exportable slot-0x82 key and its own management
   key. All of them are listed in `known_keys`, inside the vault.
-- **Clone** (vault unlocked from card A, card B inserted): provision B (§8.1,
-  steps 1 to 7, with the session's `P`, so B gets the same derived PIN and
-  its own 255 tries), add B to `known_keys`, save to B (wrapped to `Q_B`), then save
-  to A so A knows about B. Both carry the same `vault_uuid`, salt and
-  passphrase. Only one card needs to be inserted at a time: the app keeps the
-  unlocked vault in RAM and prompts "insert backup key".
-- **On plug-in** of a card with the same `vault_uuid` while unlocked, read its
-  manifest (no touch). If its revision ≥ ours, unlocking it costs one touch.
-  Compare heads:
+- **Clone**: keep the unlocked source YubiKey connected and insert the
+  second key. Check that the source is current and the destination has no
+  vault before provisioning. Provision B with the source's `P` and derived
+  PIN, give B its own 255 tries, and add B to `known_keys`. Save to B
+  wrapped to `Q_B`, then update A so it knows about B. The clone shares the
+  source `vault_uuid`, KDF ID and salt, so the same passphrase unlocks both.
+- **Sync**: check that the cards share the `vault_uuid`, KDF ID and salt.
+  Recheck that the unlocked source card still matches its session snapshot.
+  Decrypt the other card's loaded image with one touch, then compare heads
+  to determine whether a write is needed. Both vaults must be writable:
   - same head: in sync;
   - their head is in our `ancestors`: they are stale, so offer "update backup";
   - our head is in their `ancestors`: we are stale, so adopt theirs;
@@ -485,8 +501,9 @@ that the failure is detected (`NoValidVault`), not silently mixed.
   `known_keys` are unioned by serial, keeping the record with the greater
   `added_at`. The new head's `ancestors` start with both old heads. Tombstones
   older than 365 days are pruned on save.
-- `last_synced_rev` is updated for each card written in the session. The UI
-  shows backup keys that are more than N revisions behind.
+- `last_synced_rev` is interpreted in the active card's revision numbering.
+  The app uses it to show when a backup is behind. Independent cards can
+  have different bank revisions even when their vault contents are in sync.
 
 ## 10. Favicon cache
 
@@ -664,15 +681,17 @@ Extension to app:
   destination change, or the form targets a different origin, the fill
   stops. This applies to password previews too. The extension drops its
   references after each request and never stores credentials.
-  Permissions: `nativeMessaging`, `activeTab`, `scripting`, `storage`
-  (settings only), `commands` and `favicon` (the 32×32 icon comes from
-  Chrome's local favicon cache, never from the network). Chrome commands cannot
-  bind `\`, so the command defaults to Cmd+Shift+L; Cmd+\ works inside pages
-  through the content script. The inline field icon, the fill and "generate a
-  password" offers, and the toolbar dot need a content script and the tab URL
-  on HTTPS sites, so the extension asks for `https://*/*` at install. The
-  content script never receives credentials; clicking it asks the service
-  worker to start a normal fill.
+  The form check covers the declared form action, any submit control's
+  `formaction`, the form method, and the original fields' ownership and types.
+  The inline menu accepts trusted user events. It passes selection and
+  request metadata to the service worker. The service worker handles the
+  credential reply and injects it only into the bound document.
+- The manifest requests `nativeMessaging`, `activeTab`, `scripting` and
+  `favicon`. Icons come from Chrome's local favicon cache. Host access and
+  content-script matches are limited to `https://*/*`, while the fill path
+  further limits autofill to standard-port HTTPS. The browser shortcut
+  defaults to Cmd+Shift+L or Ctrl+Shift+L on Windows. Cmd+\ also works through
+  the content script.
 
 ## 13. Export / import
 
@@ -712,8 +731,9 @@ To migrate an existing vault to Argon2id or rotate its passphrase:
    until you have verified the migration.
 3. Open the new vault and restore the export using the old vault's
    passphrase and the file recovery key. The import must fit the new
-   vault's configured layout. Match the expected live entry count, then
-   lock, unlock and check that the entries open.
+   vault's configured layout. New vaults use A/B mode, and the desktop apps
+   offer no switch to single-bank mode. Match the expected live entry count,
+   then lock, unlock and check that the entries open.
 4. Create a fresh encrypted backup and rebuild any backup YubiKeys from the
    new vault. Old cards and exports still protect their historical contents
    with their old PIN and KDF. Retire them according to your backup needs.
@@ -760,9 +780,10 @@ rewrite a live card's PIN during the migration.
    the PIN on a blocked card. Backup keys and `.99p` exports provide
    recovery. If the card's ECDH secret is extracted, the passphrase can be
    guessed offline at the cost of the vault's KDF.
-3. `P` stays in the KEK (`HKDF(Z || P)`, unchanged): it costs nothing, keeps
-   the bank and `.99p` formats stable, and means `Z` alone does not open
-   the vault.
+3. The card KEK still derives from both the ECDH output `Z` and the
+   passphrase-derived key `P`. The existing container versions identify the
+   KDF in their authenticated headers. An older build that only supports
+   KDF ID 2 cannot open an ID 3 vault or export.
 4. **Denial of service**: anyone holding the card can make 255 wrong guesses,
    which blocks the PIN, and reset the PIV application, which destroys the
    vault. Mitigation: synced backup keys and `.99p` exports.
@@ -774,9 +795,10 @@ rewrite a live card's PIN during the migration.
    verifier. A correct guess still needs the card's ECDH result to decrypt
    the vault, or a valid file recovery key to open a corresponding export.
    Argon2id slows each guess for ID 3. ID 2 retains the legacy HKDF cost.
-7. Phishing: the host shown in the panel comes from the browser's tab URL
-   through the service worker. Autofill is limited to the entry’s explicitly
-   saved HTTPS hosts and the original document and form (§12.2).
+7. The service worker derives the displayed origin from the browser's
+   sender or tab metadata. Login and one-time-code autofill require an
+   explicitly saved HTTPS hostname and stay bound to the original top-frame
+   document and selected form (§12.2).
 8. Clipboard: copies are marked `org.nspasteboard.ConcealedType` and
    `TransientType`, and cleared after `clipboard_clear_secs` if `changeCount`
    has not changed.

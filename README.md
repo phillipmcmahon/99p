@@ -15,6 +15,11 @@ A password manager for macOS and Windows whose vault lives **only on your
 YubiKey**. No cloud, no account, no vault file on your computer. To unlock it you type your master
 password and touch the key.
 
+[**Unreleased changes in this fork**](docs/releases/unreleased.md) covers the
+autofill and vault hardening merged after upstream v0.1.4. The upstream
+release links below are for upstream binaries. Build from this fork to use
+its changes.
+
 ## Sneak peek
 
 <p align="center">
@@ -46,18 +51,20 @@ everything else it already does for you. So 99passwords puts the vault there.
 - A menu bar app for macOS and a tray app for Windows (x64 and ARM64) to
   browse, search, add and edit logins, cards, secure notes and identities,
   with one-time (TOTP) codes and a password generator.
-- A Chrome extension (Edge works too on Windows) that fills logins on the
-  right site, through the app.
+- A Chrome extension (Edge works too on Windows) that fills logins on
+  explicitly saved HTTPS hosts through the app.
 - Clone your vault to a second YubiKey, or export an encrypted backup file.
 - CSV/JSON import and export, to move in from another password manager or out.
 
 ## How it works
 
-- Your vault is encrypted and stored in the YubiKey's memory, nowhere else.
-- Opening it needs two things at once: your master password and a touch of
-  the key. Someone with only one of them gets nothing.
-- The YubiKey itself checks each password attempt and locks after 255 wrong
-  ones, so nobody can sit and guess, not even with the key in hand.
+- The live vault is encrypted on the YubiKey. You can separately export an
+  encrypted backup file.
+- Normal unlock requires your master passphrase and a touch of the key.
+  The card checks the derived PIN and blocks it after 255 failed attempts.
+- New vaults use Argon2id to derive the passphrase key. Existing vaults and
+  encrypted backups keep their original derivation. To move an existing
+  vault to Argon2id, see [encrypted backup and migration](docs/SPEC.md#131-99p-encrypted).
 - The vault is encrypted with ChaCha20-Poly1305, a widely used standard
   (RFC 8439) that also protects TLS 1.3 and WireGuard. It is fast and safe
   on any CPU.
@@ -83,7 +90,7 @@ Or build it from source, with Rust (stable) and the Xcode Command Line Tools
 (Xcode itself is not needed):
 
 ```sh
-git clone https://github.com/bramsoffchains/99p.git && cd 99p
+git clone https://github.com/phillipmcmahon/99p.git && cd 99p
 macos/build-app.sh
 open macos/build/99passwords.app
 ```
@@ -132,9 +139,12 @@ fine without it.
 4. Optional: click the puzzle icon in the toolbar and pin 99passwords.
 
 That's it: the app connects Chrome to your vault by itself every time it
-starts, so there is nothing else to set up. Keep the app running, unlock it,
-and on a login page click the 99passwords icon in the field (or press
-Cmd+Shift+L, Ctrl+Shift+L on Windows) to fill.
+starts. Keep the app running and unlock it. On a login page over HTTPS on
+port 443, click the 99passwords icon in the field or press Cmd+Shift+L
+(Ctrl+Shift+L on Windows). Save each hostname explicitly on the login,
+including any `www.` or subdomain aliases. After updating from upstream,
+reload the extension from the fork's `extension/` folder and refresh any
+open login pages.
 
 More details: [`macos/README.md`](macos/README.md) and
 [`windows/README.md`](windows/README.md) for the apps and
@@ -170,11 +180,10 @@ cargo test -p p99-pcsc && scripts/swift-tests.sh  # macOS only
 scripts\check.ps1; windows\build.ps1               # Windows only
 ```
 
-GitHub Actions runs the same checks on every push and pull request (Linux
-macOS and Windows, with an ARM64 cross-build); tests that need a real
-YubiKey are skipped there. Pushing a `v*`
-tag builds the apps and the extension and publishes a release. See
-[`CONTRIBUTING.md`](CONTRIBUTING.md).
+The GitHub Actions workflow defines checks for Linux, macOS and Windows,
+including an ARM64 cross-build. Forks need Actions enabled to run these
+jobs. The separate release workflow builds and publishes packages when a
+`v*` tag is pushed. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Contributing and security
 

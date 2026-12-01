@@ -63,3 +63,19 @@ the screens, saves each as a PNG and quits.
 
 The app is not code-signed yet, so SmartScreen warns on first run (More info,
 Run anyway).
+
+## Browser and vault upgrades
+
+- Rebuild the tray app and reload the unpacked Chrome or Edge extension
+  from the same checkout. Refresh open login pages. Use the exact saved
+  hostname over HTTPS on port 443. For aliases, add each hostname to the
+  entry. See the [extension guide](../extension/README.md).
+- If the vault changed on the YubiKey after you unlocked it, the app
+  rejects the write. Lock and unlock the key before retrying.
+- New vaults use Argon2id. Existing vaults keep their original derivation.
+  To migrate, use **Settings → Save a backup file** with a recovery key,
+  provision a fresh dedicated YubiKey, then use **Restore a backup file**
+  with the old passphrase and the backup's recovery key. The destination
+  vault must have room for the import. The tray app creates A/B vaults and
+  has no single-bank switch. See the [fork update notes](../docs/releases/unreleased.md)
+  and the [backup procedure](../docs/SPEC.md#131-99p-encrypted).
