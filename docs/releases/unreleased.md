@@ -1,3 +1,4 @@
 # Unreleased changes
 
-Bitwarden JSON import is documented in the [v0.1.7 release notes](v0.1.7.md).
+See the [v0.1.8 release notes](v0.1.8.md) for vault capacity diagnostics
+and the combined macOS import screen.
