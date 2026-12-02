@@ -15,9 +15,10 @@ A password manager for macOS and Windows whose vault lives **only on your
 YubiKey**. No cloud, no account, no vault file on your computer. To unlock it you type your master
 password and touch the key.
 
-[**v0.1.5 release notes**](docs/releases/v0.1.5.md) cover this fork's browser
-and vault security updates and the steps for moving an existing vault to
-Argon2id.
+[**v0.1.6 release notes**](docs/releases/v0.1.6.md) explain how to choose
+A/B or single-bank storage and change the mode on an existing vault. The
+[v0.1.5 notes](docs/releases/v0.1.5.md) cover the browser and vault security
+updates and migration to Argon2id.
 
 ## Sneak peek
 
