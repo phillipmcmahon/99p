@@ -277,7 +277,7 @@ fn totp_uri(e: &Entry, value: &[u8]) -> Option<String> {
 }
 
 /// Chrome-compatible CSV (`name,url,username,password,note,otpauth`) of live
-/// logins. Lossy: cards, custom fields and extra hosts are left out; use JSON
+/// logins. Lossy: cards, custom fields and additional websites are left out; use JSON
 /// for a full export. Returns the CSV and how many entries were left out.
 pub fn export_csv(entries: &[Entry]) -> (Zeroizing<String>, usize) {
     let mut out = Zeroizing::new(String::from("name,url,username,password,note,otpauth\n"));
@@ -291,6 +291,7 @@ pub fn export_csv(entries: &[Entry]) -> (Zeroizing<String>, usize) {
             .hosts
             .first()
             .map(|h| format!("https://{h}/"))
+            .or_else(|| field_text(e, FieldKind::WebsiteOrigin).map(str::to_owned))
             .unwrap_or_default();
         let otp = e
             .fields
@@ -790,5 +791,18 @@ mod tests {
                 .clone()
         };
         assert_eq!(t(e), t(&orig[0]));
+    }
+
+    #[test]
+    fn csv_exports_first_origin_for_a_login_without_a_standard_https_host() {
+        let mut e = sample().remove(0);
+        e.hosts.clear();
+        e.fields.push(text_field(FieldKind::WebsiteOrigin, "https://storage.example.com:8443"));
+        e.fields.push(text_field(FieldKind::WebsiteOrigin, "https://storage.example.com:9443"));
+        let (csv, _) = export_csv(&[e]);
+        let back = import_csv(&csv, 5).unwrap();
+        assert!(back.entries[0].hosts.is_empty());
+        assert_eq!(field_text(&back.entries[0], FieldKind::WebsiteOrigin), Some("https://storage.example.com:8443"));
+        assert!(!csv.contains(":9443"));
     }
 }

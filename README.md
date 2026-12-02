@@ -73,7 +73,11 @@ everything else it already does for you. So 99passwords puts the vault there.
 - The live vault is encrypted on the YubiKey. You can separately export an
   encrypted backup file.
 - Normal unlock requires your master passphrase and a touch of the key.
-  The card checks the derived PIN and blocks it after 255 failed attempts.
+  The YubiKey blocks after the chosen number of consecutive wrong master
+  passwords. Choose 1–255 during vault setup or when cloning to a fresh key.
+  Setup defaults to 255. A clone defaults to the source key’s reported limit.
+  To apply a new limit to an existing vault, clone it to a fresh key and
+  verify you can unlock the clone.
 - New vaults use Argon2id to derive the passphrase key. Existing vaults and
   encrypted backups keep their original derivation. To move an existing
   vault to Argon2id, see [encrypted backup and migration](docs/SPEC.md#131-99p-encrypted).
