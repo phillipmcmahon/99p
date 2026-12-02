@@ -61,12 +61,19 @@ unreadable. Save an encrypted backup before changing modes and keep the
 YubiKey connected until the operation finishes. A vault that exceeds the
 A/B layout stays in single-bank mode if you request A/B.
 
-## Import Bitwarden logins
+## Import from another app
+
+Unlock 99passwords and open **Settings → Import from another app**.
+Choose the option that matches your export.
+
+- **CSV** for exports from 1Password, Bitwarden or Chrome.
+- **Bitwarden JSON** for logins in a plain or password-protected export.
+- **99passwords JSON** for an unencrypted 99passwords export.
 
 In Bitwarden, export as **.json**, or choose **.json (Encrypted)** and
-**Password protected**. Unlock 99passwords, open **Settings → Import
-Bitwarden JSON**, choose the file, and enter the export password if it
-is encrypted. Leave the password blank for plain JSON.
+**Password protected**. Choose **Bitwarden JSON**, select the file and
+enter the export password if it is encrypted. Leave the password blank
+for plain JSON.
 
 The import reports skipped items. Re-importing a login with the same
 Bitwarden item ID updates the matching 99passwords entry. Review the
