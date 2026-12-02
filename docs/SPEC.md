@@ -64,8 +64,9 @@ user already has.
 - **Single-bank mode** (core setting and manifest flag): one bank spans
   `0x5FC210..17` then `0x5FC220..27`, 16 chunks, 48,832 bytes, so up to 47 KiB
   of ciphertext. Writes overwrite the live bank and can leave it unreadable
-  if interrupted. The desktop apps and CLI provide no switch for this mode.
-  Use a verified backup for a vault configured with single-bank storage.
+  if interrupted. Select a mode during desktop setup or change it under
+  **Settings → Vault storage** after unlocking. Use a verified backup
+  for a vault configured with single-bank storage.
 - Measured (core `benchmark` test): 500 logins with 20-character random
   passwords, one in five with TOTP, need about 26 KB of ciphertext when their
   timestamps differ, so an A/B bank holds roughly 450 such entries. A bulk
@@ -454,6 +455,13 @@ reports NVM full during an overlapping write, the core attempts to restore
 the previously read image in the same transaction. An interruption can
 still leave the sole bank unreadable.
 
+Changing storage mode is a normal save of the unlocked vault with the new
+setting. It can overlap the live image if either layout is single-bank.
+The core seals the new image before writing any bank objects. If the
+payload exceeds the selected layout, the save returns a capacity error and
+keeps the prior layout and entries. Selecting the current mode is a no-op.
+Save and verify an encrypted backup before changing modes.
+
 ### 9.3 Load algorithm
 
 ```
@@ -495,6 +503,9 @@ that the failure is detected (`NoValidVault`), not silently mixed.
   - their head is in our `ancestors`: they are stale, so offer "update backup";
   - our head is in their `ancestors`: we are stale, so adopt theirs;
   - otherwise they have **diverged**: merge.
+  Clones use the source's storage mode. A stale key adopts the newer
+  vault's settings when synced. A divergent merge uses the mode on the
+  key that initiated sync.
 - **Merge**: union of entries by `id`. For the same id, the higher `updated_at`
   wins; on a tie, the lexicographically greater TLV encoding wins
   (deterministic). Tombstones take part like entries, so deletions propagate.
@@ -540,9 +551,15 @@ when they were written, which is acceptable.
 - `p99_set_touch_callback` fires inside `p99_unlock` after the PIN check, right before the ECDH that waits for a touch, so the UI can
   prompt at the right moment. `p99_unlock` returns `P99_ERR_WRONG_PIN` for a
   wrong passphrase and `P99_ERR_PIN_BLOCKED` once tries run out;
-  `p99_pin_tries` reads the count without using one. `p99_provision` creates a vault (§8.1) and returns an unlocked
-  session. `p99_mock_enable` / `p99_mock_set_present` drive in-memory cards
-  for development and UI tests; they never touch real hardware.
+  `p99_pin_tries` reads the count without using one.
+- `p99_provision` creates an A/B vault (§8.1) and returns an unlocked
+  session. `p99_provision_with_bank_mode` accepts an explicit mode.
+  `p99_set_single_bank` changes the mode on an unlocked vault in a card
+  transaction without a touch (§9.2). For both calls the mode argument is
+  true for single bank and false for A/B. `p99_capacity` reports the
+  current mode as `"single"` or `"ab"`.
+- `p99_mock_enable` / `p99_mock_set_present` drive in-memory cards for
+  development and UI tests and never touch real hardware.
 
 ### 11.3 Entry JSON (`p99_upsert_entry`)
 
@@ -731,8 +748,8 @@ To migrate an existing vault to Argon2id or rotate its passphrase:
    until you have verified the migration.
 3. Open the new vault and restore the export using the old vault's
    passphrase and the file recovery key. The import must fit the new
-   vault's configured layout. New vaults use A/B mode, and the desktop apps
-   offer no switch to single-bank mode. Match the expected live entry count,
+   vault's configured layout. Select single-bank mode during setup if the
+   destination needs its additional capacity. Match the expected live entry count,
    then lock, unlock and check that the entries open.
 4. Create a fresh encrypted backup and rebuild any backup YubiKeys from the
    new vault. Old cards and exports still protect their historical contents

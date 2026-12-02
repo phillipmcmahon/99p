@@ -34,7 +34,19 @@ open macos/build/99passwords.app
 Newly provisioned keys use Argon2id. To move a legacy vault, use **Settings →
 Save a backup file** with a recovery key and **Restore a backup file** on a
 fresh dedicated YubiKey. Restore with the old passphrase and the backup's
-recovery key. Check the destination has room before importing. The app
-creates new vaults in A/B mode and has no single-bank switch. See the
+recovery key. Check the destination has room before importing. See the
 [v0.1.5 release notes](../docs/releases/v0.1.5.md) and the
 [backup procedure](../docs/SPEC.md#131-99p-encrypted).
+
+## Vault storage
+
+Choose **A/B** or **Single bank** on the **Create your vault** screen, or
+unlock an existing vault and open **Settings → Vault storage**. Select the
+new mode and click **Change storage mode** to write the change.
+
+A/B is the default. It allows recovery from an interrupted save and holds
+up to 23 KiB of ciphertext. Single bank holds up to 47 KiB, subject to
+available key storage. An interrupted single-bank save can make the vault
+unreadable. Save an encrypted backup before changing modes and keep the
+YubiKey connected until the operation finishes. A vault that exceeds the
+A/B layout stays in single-bank mode if you request A/B.
