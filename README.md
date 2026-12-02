@@ -15,8 +15,10 @@ A password manager for macOS and Windows whose vault lives **only on your
 YubiKey**. No cloud, no account, no vault file on your computer. To unlock it you type your master
 password and touch the key.
 
-[**v0.1.8 release notes**](docs/releases/v0.1.8.md) explain the improved
-capacity errors and the combined macOS import screen. The
+[**v0.1.9 release notes**](docs/releases/v0.1.9.md) cover the browser's
+**Open 99passwords** fix and how to update the matching extension.
+The [v0.1.8 notes](docs/releases/v0.1.8.md) explain the improved capacity
+errors and the combined macOS import screen. The
 [v0.1.7 notes](docs/releases/v0.1.7.md) cover offline Bitwarden JSON import.
 The [v0.1.6 notes](docs/releases/v0.1.6.md) explain A/B and single-bank
 storage. The [v0.1.5 notes](docs/releases/v0.1.5.md) cover the browser and
