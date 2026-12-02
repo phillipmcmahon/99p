@@ -55,6 +55,8 @@ everything else it already does for you. So 99passwords puts the vault there.
   explicitly saved HTTPS hosts through the app.
 - Clone your vault to a second YubiKey, or export an encrypted backup file.
 - CSV/JSON import and export, to move in from another password manager or out.
+- Import Bitwarden logins from plain or password-protected JSON under
+  **Settings → Import Bitwarden JSON**.
 - Choose A/B or single-bank storage during setup or under **Settings → Vault
   storage**. A/B is the default and can recover from interrupted saves.
   Single bank increases the ciphertext limit from 23 KiB to 47 KiB, subject
