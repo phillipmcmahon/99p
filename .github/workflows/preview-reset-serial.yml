@@ -1,0 +1,55 @@
+name: Build the reset serial Mac preview
+
+on:
+  push:
+    branches: [build/reset-serial-macos]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'phillipmcmahon/99p' && github.event.deleted == false
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 8e3c9e638ddb2cdac2ed8b25f697ede302b61a52
+          persist-credentials: false
+      - run: rustup update stable && rustup default stable
+      - name: Package the app and standalone Chrome extension
+        shell: bash
+        run: |
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 12" macos/Info.plist
+          macos/build-app.sh arm64
+          app="$PWD/macos/build/99passwords.app"
+          dist="$RUNNER_TEMP/reset-serial-preview"
+          mkdir -p "$dist"
+          test -f "$app/Contents/Resources/extension/manifest.json"
+          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$app/Contents/Info.plist")" = 12
+          codesign --verify --strict "$app"
+          ditto -c -k --keepParent "$app" "$dist/99passwords-0.1.9-build12-macos-arm64.zip"
+          (cd "$app/Contents/Resources" && zip -rq "$dist/99passwords-chrome-extension.zip" extension)
+          cd "$dist"
+          unzip -tq 99passwords-0.1.9-build12-macos-arm64.zip
+          unzip -tq 99passwords-chrome-extension.zip
+          unzip -p 99passwords-chrome-extension.zip extension/manifest.json | cmp - "$app/Contents/Resources/extension/manifest.json"
+          shasum -a 256 *.zip > SHA256SUMS.txt
+          shasum -a 256 -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: 99passwords-0.1.9-build12-macos-and-chrome-extension
+          path: ${{ runner.temp }}/reset-serial-preview/
+          if-no-files-found: error
+          retention-days: 14
+
+  cleanup:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Remove the temporary build branch
+        run: git push --force-with-lease="$GITHUB_REF:$GITHUB_SHA" origin ":$GITHUB_REF"
