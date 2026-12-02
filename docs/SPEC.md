@@ -284,6 +284,7 @@ Field: 0x01 `kind` (u8), 0x02 `label` (custom kinds only), 0x03 `value`
 |---|---|
 | 0x01 Username, 0x02 Password, 0x07 CardHolder, 0x08 PIN, 0x09 Note, 0x10 CustomText, 0x11 CustomSecret, 0x04 CardNumber, 0x06 CardCVV | UTF-8 |
 | 0x20 FirstName, 0x21 LastName, 0x22 Email, 0x23 Phone, 0x24 Street (lines separated by `\n`), 0x25 City, 0x26 Postcode, 0x27 Region, 0x28 Country | UTF-8, not secret (Identity entries, for form autofill) |
+| 0x29 WebsiteOrigin | UTF-8 canonical HTTPS origin with an explicit non-default port, for login entries |
 | 0x05 CardExpiry | UTF-8 `YYYY-MM` |
 | 0x03 TOTP | `flags: u8 \|\| period: u8 \|\| secret` where flags bits 0-1 are the algorithm (0 SHA-1, 1 SHA-256, 2 SHA-512), bits 2-3 are digits − 6 (6, 7 or 8), bits 4-7 are 0; period 0 means 30 s; `secret` is the raw decoded key (not base32, not an `otpauth://` URI) |
 
@@ -305,12 +306,15 @@ port, path, userinfo and any trailing dot are removed when normalising a
 saved host. A leading `www.` stays in the saved value.
 
 The generic Rust host search ranks exact and subdomain matches, ignoring a
-leading `www.` for that search. The desktop apps apply a stricter check to
-browser fill requests. The browser must supply a canonical HTTPS origin on
-the default port and its hostname must equal a hostname stored on the login
-entry. For example, an entry for `example.com` does not authorise browser
-fills on `www.example.com` or `login.example.com` until those hosts are saved
-on the entry. See §12.2 for the document and form checks.
+leading `www.` for that search. For browser fills on HTTPS port 443 the
+desktop apps require an exact saved hostname. On other HTTPS ports login
+and one-time-code fills require a WebsiteOrigin field with the exact
+origin. The Website editor stores an explicit non-default HTTPS port in
+that field, separate from the legacy host list. For example,
+`https://example.com:8443` authorises just that origin. It does not
+authorise port 443, any other port or any other hostname. Older apps
+ignore the field when matching. Imported, hidden **Bitwarden URI** fields
+are informational. See §12.2 for the document and form checks.
 
 ## 7. PIV APDU profile
 
@@ -583,8 +587,8 @@ string because it is a full u64. Hosts are lowercased and deduplicated. A
 TOTP value is a base32 secret with default parameters (SHA-1, 6 digits,
 30 s). The fields array replaces the entry's fields, so the app reveals
 the old values before editing. Username, CardHolder, CardExpiry and
-CustomText are not secret and appear in `p99_list_entries`; every other
-kind only through `p99_reveal_field`.
+CustomText and WebsiteOrigin are not secret and appear in
+`p99_list_entries`. Secret values appear only through `p99_reveal_field`.
 
 ## 12. Browser bridge
 
@@ -640,24 +644,25 @@ Extension to app:
 - `{"type":"open","req_id":"o1"}` opens the desktop panel and replies
   `{"type":"opened","req_id":"o1"}` once it is shown. The extension sends
   this from the explicit **Open 99passwords** menu action in a top-frame
-  HTTPS document. It carries no site or credential data. The default-port,
-  saved-host and form checks still apply to autofill.
-- `{"type":"fill_request","req_id":"r1","mode":"login"|"signup"|"totp"|"identity","host":"github.com","origin":"https://github.com","username":"optional","favicon_png":"base64, optional"}`
+  HTTPS document. It carries no site or credential data.
+- `{"type":"fill_request","req_id":"r1","mode":"login"|"username"|"signup"|"totp"|"identity","host":"github.com","origin":"https://github.com","username":"optional","favicon_png":"base64, optional"}`
   - The service worker derives the destination from Chrome's content-script
     sender URL and document ID, or the tab URL for toolbar and shortcut
-    requests. The app requires a canonical HTTPS origin on the default port
-    and displays the whole origin. Browser logins and TOTP use only exact
-    hostnames explicitly saved on the entry. Add another hostname to the
-    entry to authorise that site, including a `www.` alias.
-  - App reply: `{"type":"fill","req_id":"r1","host":"github.com","username":"…","password":"…","totp":"123456"}`,
+    requests. The app validates and displays the canonical HTTPS origin
+    and matches the saved website as defined in §6.6. Identity fills remain
+    limited to the default HTTPS port.
+  - `username` fills a username-only sign-in step. The app replies with
+    just the username and Chrome requests a new fill after the page
+    advances to the password step.
+  - App reply: `{"type":"fill","req_id":"r1","host":"github.com","origin":"https://github.com","username":"…","password":"…","totp":"123456"}`,
     `{"type":"cancel","req_id":"r1"}` or `{"type":"error","req_id":"r1","code":"locked"}`.
   - For `signup`, the app shows Create Login with the generator; "Fill & Save"
     saves to the card **before** replying with `fill`. Regenerating updates the
     same entry id. Until then, each change to Create Login's password
     (regenerated or edited) is sent as
-    `{"type":"fill_preview","req_id":"r1","host":"github.com","password":"…"}`,
-    which does not end the request; the extension fills it into the page's
-    password fields at once if `req_id` and `host` match. Closing Create Login
+    `{"type":"fill_preview","req_id":"r1","host":"github.com","origin":"https://github.com","password":"…"}`,
+    which does not end the request. The extension binds preview and final
+    replies to the active request and origin. Closing Create Login
     without saving leaves the last one in the page, unsaved.
   - `identity` is sent for forms with two or more name, email, phone or address
     fields (or a lone email field) and no password or code field, or when the
@@ -667,8 +672,11 @@ Extension to app:
     replies `{"type":"fill",…,"identity":{"first_name","last_name","email","phone","street","city","postcode","region","country"}}`
     (present keys only). The page fills empty fields by `autocomplete` token,
     then by name/id/placeholder/label hints.
-- `{"type":"has_match","req_id":"m1","host":"github.com"}` →
-  `{"type":"has_match","req_id":"m1","match":true,"locked":false,"logins":[{"id":"7","name":"GitHub","username":"alice"}],"identities":[{"id":"12","name":"Ada Lovelace"}]}`.
+- `{"type":"has_match","req_id":"m1","host":"github.com","origin":"https://github.com"}` →
+  `{"type":"has_match","req_id":"m1","origin":"https://github.com","match":true,"locked":false,"logins":[{"id":"7","name":"GitHub","username":"alice"}],"identities":[{"id":"12","name":"Ada Lovelace"}]}`.
+  The app accepts older queries without an origin on port 443. On other
+  ports the extension requires the exact origin in match, preview and
+  fill replies.
   Drives the red dot on the toolbar icon and the dropdown under a login
   field. `logins` are the host's login entries (same rule as the panel's
   suggestions, at most 20) with name and username only, never a secret.
@@ -676,8 +684,8 @@ Extension to app:
   full name) only, listed in an identity field's dropdown. While the vault is
   locked, `match` is false and both lists are empty.
 - `fill_request` may carry `"entry_id":"7"`, the login or identity picked in
-  that dropdown. If the vault is unlocked and that entry is one of the host's
-  logins (`login`) or an identity (`identity`), the app fills it without
+  that dropdown. If the vault is unlocked and that entry matches the site
+  (`login`, `username`) or is an identity (`identity`), the app fills it without
   showing the panel; otherwise it shows the panel as usual.
 - Clicking the 99passwords icon in a field opens a menu: the site's logins,
   then "Generate a strong password", "Save new login" and "Open 99passwords".

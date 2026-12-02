@@ -149,10 +149,11 @@ fine without it.
 4. Optional: click the puzzle icon in the toolbar and pin 99passwords.
 
 That's it: the app connects Chrome to your vault by itself every time it
-starts. Keep the app running and unlock it. On a login page over HTTPS on
-port 443, click the 99passwords icon in the field or press Cmd+Shift+L
-(Ctrl+Shift+L on Windows). Save each hostname explicitly on the login,
-including any `www.` or subdomain aliases. After upgrading to this release,
+starts. Keep the app running and unlock it. On an HTTPS login page, click
+the 99passwords icon in the field or press Cmd+Shift+L (Ctrl+Shift+L on
+Windows). In **Website**, save the exact hostname for port 443 or the
+full HTTPS origin for another port. Add any `www.` or subdomain aliases
+separately. After upgrading,
 reload the extension from the fork's `extension/` folder and refresh any
 open login pages.
 
