@@ -8,6 +8,10 @@ macos/build-app.sh                 # builds "macos/build/99passwords.app"
 open macos/build/99passwords.app
 ```
 
+To build the Apple silicon app from an Intel Mac, run
+`macos/build-app.sh arm64` with Rustup installed. The build checks the target
+architecture of the app and native bridge before packaging them.
+
 - Click the 99passwords icon in the menu bar to open the panel; right-click for Lock and Quit.
   The footer shows when the vault was last changed and how full the key is.
 - With a YubiKey 5 plugged in, "Set up this YubiKey" then "Create vault" provisions it (slot 0x82, new
@@ -28,6 +32,12 @@ open macos/build/99passwords.app
   sleep, screen lock, and YubiKey removal.
   Copied secrets are marked concealed and cleared after 30 s.
 - Tests of the Swift wrapper and the bridge server: `cargo build -p p99-ffi --release && scripts/swift-tests.sh`.
+
+The macOS CI job runs the Swift tests on a hosted Intel runner and
+cross-builds the Apple silicon app. The Release workflow also defaults to
+Intel. To build an existing tag with the current workflow, run **Release**
+from **main** and enter the existing tag. Choose `macos-latest` in the runner
+selector if you need a native Apple silicon build.
 
 ## Vault upgrades
 
