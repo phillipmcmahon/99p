@@ -13,7 +13,7 @@ final class BridgeHandler: BridgeDelegate {
     private var locked = true
     let server = BridgeServer()
 
-    var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.8" }
+    var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.9" }
 
     var isLocked: Bool {
         lock.lock()
@@ -40,6 +40,14 @@ final class BridgeHandler: BridgeDelegate {
             }
         } catch {
             NSLog("99passwords: browser bridge not started: \(error)")
+        }
+    }
+
+    func bridgeOpenPanel(reply: @escaping (Bool) -> Void) {
+        Task { @MainActor [weak self] in
+            guard let model = self?.model else { return reply(false) }
+            model.showPanel()
+            reply(true)
         }
     }
 

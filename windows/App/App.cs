@@ -97,7 +97,7 @@ sealed class BridgeHandler : IBridgeDelegate
     readonly BridgeServer server = new();
     static Dispatcher Main => Application.Current.Dispatcher;
 
-    public string AppVersion => typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.1.8";
+    public string AppVersion => typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.1.9";
     public bool IsLocked => locked;
     public void SetLocked(bool v) => locked = v;
 
@@ -117,6 +117,13 @@ sealed class BridgeHandler : IBridgeDelegate
             System.Diagnostics.Debug.WriteLine($"99passwords: browser bridge not started: {e.Message}");
         }
     }
+
+    public void OpenPanel(Action<bool> reply) => Main.BeginInvoke(() =>
+    {
+        if (Model is not { } m) { reply(false); return; }
+        m.ShowPanel();
+        reply(true);
+    });
 
     public void Fill(FillRequest request, Action<FillReply> reply) => Main.BeginInvoke(() =>
     {
