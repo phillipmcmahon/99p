@@ -793,8 +793,8 @@ rewrite a live card's PIN during the migration.
 
 ### 13.2 Plaintext (behind a typed confirmation and a warning)
 
-- CSV, Chrome-compatible: `name,url,username,password,note`, plus an optional
-  `otpauth` column. Import also accepts the 1Password and Bitwarden CSV column
+- CSV: `name,url,username,password,note`, plus an optional `otpauth` column.
+  Import also accepts the 1Password and Bitwarden CSV column
   names. A login can import multiple Website values from comma- or newline-separated
   URIs in a quoted CSV cell or from multiple URL columns. Deduplicate exact hostnames
   and exact HTTPS origins separately. An explicit non-default HTTPS port is stored
@@ -807,10 +807,12 @@ rewrite a live card's PIN during the migration.
   card_expiry|card_cvv|card_holder|pin|note|custom_text|custom_secret|first_name|last_name|email|phone|street|city|postcode|region|country|website_origin","label"?,"value"|"value_b64"}],
   "extra":[{"tag","value_b64"}]}]}`. TOTP fields carry the packed bytes (§6.4) in `value_b64` plus an
   informational `otpauth` URI. Known keys and settings are not exported. Import keeps entry ids.
-- CSV exports live logins with one URL per row. It uses the first saved
-  hostname, or the first saved WebsiteOrigin if the login has no hostnames.
-  JSON retains every Website on the login. On CSV import, app links
-  (`androidapp://`) become a `URL` custom field.
+- CSV exports one row per live login and includes all its Websites. The `url`
+  cell contains saved hostnames as HTTPS URLs, followed by saved WebsiteOrigin
+  URLs with their exact ports. If there are multiple values, the cell is quoted
+  and contains one URL per line. 99passwords imports all the URLs into the same
+  login. Other CSV importers may expect a single URL per `url` cell. On CSV
+  import, app links (`androidapp://`) become a `URL` custom field.
 - Written by a small encoder in the core (no serde). Files are created 0600,
   and the UI recommends deleting them afterwards.
 

@@ -59,6 +59,7 @@ everything else it already does for you. So 99passwords puts the vault there.
   explicitly saved HTTPS hosts through the app.
 - Clone your vault to a second YubiKey, or export an encrypted backup file.
 - CSV/JSON import and export, to move in from another password manager or out.
+  CSV exports all Websites as newline-separated URLs in one cell per login.
 - Import Bitwarden logins from CSV, plain JSON or password-protected JSON in Settings.
   Supported URIs become Website values, including HTTPS sites on custom ports.
   Use Bitwarden JSON if your logins have specific URI match rules.
