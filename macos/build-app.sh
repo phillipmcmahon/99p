@@ -23,8 +23,8 @@ fi
 cargo build "${cargo_args[@]}"
 swift build "${swift_args[@]}"
 swift_bin=$(swift build "${swift_args[@]}" --show-bin-path)
-lipo -verify_arch "$arch" "$swift_bin/NinetyNinePasswords"
-lipo -verify_arch "$arch" "$rust_bin/99p-bridge"
+lipo "$swift_bin/NinetyNinePasswords" -verify_arch "$arch"
+lipo "$rust_bin/99p-bridge" -verify_arch "$arch"
 
 app="build/99passwords.app"
 rm -rf "$app"
