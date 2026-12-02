@@ -15,9 +15,10 @@ A password manager for macOS and Windows whose vault lives **only on your
 YubiKey**. No cloud, no account, no vault file on your computer. To unlock it you type your master
 password and touch the key.
 
-[**v0.1.5 release notes**](docs/releases/v0.1.5.md) cover this fork's browser
-and vault security updates and the steps for moving an existing vault to
-Argon2id.
+[**v0.1.6 release notes**](docs/releases/v0.1.6.md) explain how to choose
+A/B or single-bank storage and change the mode on an existing vault. The
+[v0.1.5 notes](docs/releases/v0.1.5.md) cover the browser and vault security
+updates and migration to Argon2id.
 
 ## Sneak peek
 
@@ -54,6 +55,11 @@ everything else it already does for you. So 99passwords puts the vault there.
   explicitly saved HTTPS hosts through the app.
 - Clone your vault to a second YubiKey, or export an encrypted backup file.
 - CSV/JSON import and export, to move in from another password manager or out.
+- Choose A/B or single-bank storage during setup or under **Settings → Vault
+  storage**. A/B is the default and can recover from interrupted saves.
+  Single bank increases the ciphertext limit from 23 KiB to 47 KiB, subject
+  to available space on the key. Save an encrypted backup before changing
+  modes.
 
 ## How it works
 

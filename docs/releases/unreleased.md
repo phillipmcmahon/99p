@@ -1,3 +1,3 @@
 # Unreleased changes
 
-The security hardening changes are now listed in the [v0.1.5 release notes](v0.1.5.md).
+The configurable vault storage changes are documented in the [v0.1.6 release notes](v0.1.6.md).
