@@ -781,11 +781,16 @@ rewrite a live card's PIN during the migration.
 
 - CSV, Chrome-compatible: `name,url,username,password,note`, plus an optional
   `otpauth` column. Import also accepts the 1Password and Bitwarden CSV column
-  names.
+  names. A login can import multiple Website values from comma- or newline-separated
+  URIs in a quoted CSV cell or from multiple URL columns. Deduplicate exact hostnames
+  and exact HTTPS origins separately. An explicit non-default HTTPS port is stored
+  with the hostname as a WebsiteOrigin (§6.6). Unrepresentable URIs are kept as
+  `URL` custom fields. Bitwarden CSV omits per-URI match rules. Use a Bitwarden JSON
+  export to preserve those restrictions during import.
 - JSON (own schema, `"format":"99p-v1"`), lossless.
   `{"format":"99p-v1","exported_at":n,"entries":[{"id":"<16 hex>","kind":"login|card|note|custom|identity",
   "name","hosts":[],"created_at","updated_at","deleted","fields":[{"kind":"username|password|totp|card_number|
-  card_expiry|card_cvv|card_holder|pin|note|custom_text|custom_secret|first_name|last_name|email|phone|street|city|postcode|region|country","label"?,"value"|"value_b64"}],
+  card_expiry|card_cvv|card_holder|pin|note|custom_text|custom_secret|first_name|last_name|email|phone|street|city|postcode|region|country|website_origin","label"?,"value"|"value_b64"}],
   "extra":[{"tag","value_b64"}]}]}`. TOTP fields carry the packed bytes (§6.4) in `value_b64` plus an
   informational `otpauth` URI. Known keys and settings are not exported. Import keeps entry ids.
 - CSV export covers live logins only (lossy); app links (`androidapp://`) become a `URL` custom field.
@@ -811,11 +816,13 @@ rewrite a live card's PIN during the migration.
   counts from 5,000 to 2,000,000 or Argon2id settings of 2–10 passes,
   16–1,024 MiB and 1–16 lanes.
 - Map login names, usernames, passwords, supported TOTP codes, notes
-  and text, hidden and boolean fields. Unsupported OTP strings and
-  URIs that cannot be safely represented by a host become protected
-  custom fields. Default, base-domain and host URI rules can produce
-  exact web hostnames for 99passwords. Preserve explicit URL, prefix,
-  regex, never, port-specific and non-web URIs as protected fields.
+  and text, hidden and boolean fields. Default, base-domain and host URI rules
+  can produce multiple Website values per login. Use exact hostnames for
+  standard HTTPS and exact WebsiteOrigin values for non-default HTTPS ports.
+  Paths, queries and fragments are omitted for these rules. Deduplicate equivalent
+  Website values while keeping different hostnames and ports distinct. Preserve
+  unsupported OTP strings and URIs with exact URL, prefix, regex or never rules,
+  non-web schemes or unrepresentable ports as protected custom fields.
 - Skip non-login, trashed, malformed, duplicate-ID and passkey-only
   items. Passkeys, attachments, password history, organisation and
   folder metadata do not transfer. A login with a Bitwarden UUID uses
