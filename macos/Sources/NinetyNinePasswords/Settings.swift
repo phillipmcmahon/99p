@@ -27,14 +27,13 @@ struct VaultStorageModePicker: View {
 
 /// What the user wants to do, each with its own page.
 enum TransferIntent: Hashable {
-    case saveFile, restoreFile, importOther, importBitwarden, exportOther
+    case saveFile, restoreFile, importOther, exportOther
 
     var title: String {
         switch self {
         case .saveFile: return "Save a backup file"
         case .restoreFile: return "Restore a backup file"
         case .importOther: return "Import from another app"
-        case .importBitwarden: return "Import Bitwarden JSON"
         case .exportOther: return "Export to another app"
         }
     }
@@ -57,12 +56,12 @@ struct SettingsView: View {
     // Plaintext
     @Local private var format: PlainFormat = .csv
     @Local private var confirmExport = false
-    @Local private var plainResult: ImportResult?
+    @Local private var importResult: (result: ImportResult, bitwarden: Bool)?
 
     var body: some View {
         VStack(spacing: 0) {
             if let i = intent {
-                ScreenHeader(title: i.title, back: nil) { intent = nil; resetImport(); plainResult = nil }
+                ScreenHeader(title: i.title, back: nil) { intent = nil; resetImport(); importResult = nil }
             } else {
                 ScreenHeader(title: "Settings")
             }
@@ -74,7 +73,6 @@ struct SettingsView: View {
                     case .saveFile: saveFile
                     case .restoreFile: restoreFile
                     case .importOther: importOther
-                    case .importBitwarden: importBitwarden
                     case .exportOther: exportOther
                     }
                 }
@@ -135,10 +133,7 @@ struct SettingsView: View {
                       detail: "Merge a .99p backup into this vault.") { intent = .restoreFile }
             Divider()
             IntentRow(icon: "square.and.arrow.down", title: "Import from another app",
-                      detail: "From 1Password, Bitwarden or Chrome (CSV), or a 99passwords JSON file.") { intent = .importOther }
-            Divider()
-            IntentRow(icon: "doc.badge.plus", title: "Import Bitwarden JSON",
-                      detail: "Logins from a plain or password-protected Bitwarden export.") { intent = .importBitwarden }
+                      detail: "Choose CSV, Bitwarden JSON or 99passwords JSON.") { intent = .importOther }
         }
         group("Take passwords out") {
             IntentRow(icon: "square.and.arrow.up", title: "Export to another app",
@@ -174,7 +169,7 @@ struct SettingsView: View {
 
     var version: String {
         let info = Bundle.main.infoDictionary ?? [:]
-        let v = info["CFBundleShortVersionString"] as? String ?? "0.1.7"
+        let v = info["CFBundleShortVersionString"] as? String ?? "0.1.8"
         let b = info["CFBundleVersion"] as? String ?? "1"
         return "Version \(v) (\(b))"
     }
@@ -249,60 +244,64 @@ struct SettingsView: View {
     }
 
     @ViewBuilder var importOther: some View {
-        Text("Export a CSV from 1Password, Bitwarden or Chrome (or a JSON file from 99passwords), then choose it here.")
-            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        Button {
-            Task {
-                plainResult = nil
-                if let u = await Files.open(types: [.commaSeparatedText, .json, .plainText]) {
-                    plainResult = await model.importPlain(u)
-                }
-            }
-        } label: { Label("Choose file…", systemImage: "doc") }
-            .buttonStyle(PillButtonStyle(fullWidth: true))
-            .disabled(model.busy)
-        if let r = plainResult { importSummary(r) }
-    }
-
-    @ViewBuilder var importBitwarden: some View {
-        Text("In Bitwarden, export as JSON or choose Password protected for encrypted JSON.")
-            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         if let url = importURL {
-            Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
-            labelledField("export password") {
-                SecureField("Leave blank for plain JSON", text: $importPass).fieldBackground()
-            }
-            HStack {
-                Button("Choose a different file") { resetImport() }
-                    .buttonStyle(PillButtonStyle(prominent: false))
-                Spacer()
-                if model.busy { ProgressView().controlSize(.small) }
-                Button("Import logins") {
-                    let password = importPass
-                    importPass = ""
-                    Task {
-                        if let result = await model.importBitwarden(url, exportPassword: password) {
-                            plainResult = result
-                            resetImport()
-                        }
-                    }
-                }
-                .buttonStyle(PillButtonStyle())
-            }
-            .disabled(model.busy)
+            bitwardenImportForm(url)
         } else {
-            Button {
-                Task {
-                    if let url = await Files.open(types: [.json]) {
-                        plainResult = nil
-                        importURL = url
-                    }
+            VStack(spacing: 0) {
+                IntentRow(icon: "doc.text", title: "CSV", detail: "Exports from 1Password, Bitwarden or Chrome.") {
+                    Task { await chooseImportFile(types: [.commaSeparatedText, .plainText]) }
                 }
-            } label: { Label("Choose Bitwarden JSON…", systemImage: "doc") }
-            .buttonStyle(PillButtonStyle(fullWidth: true))
+                Divider()
+                IntentRow(icon: "doc.badge.plus", title: "Bitwarden JSON",
+                          detail: "Logins from plain or password-protected exports.") {
+                    Task { await chooseImportFile(types: [.json], bitwarden: true) }
+                }
+                Divider()
+                IntentRow(icon: "doc", title: "99passwords JSON", detail: "An unencrypted 99passwords export.") {
+                    Task { await chooseImportFile(types: [.json]) }
+                }
+            }
+            .card()
             .disabled(model.busy)
         }
-        if let r = plainResult { importSummary(r, bitwarden: true) }
+        if let report = importResult { importSummary(report.result, bitwarden: report.bitwarden) }
+    }
+
+    func chooseImportFile(types: [UTType], bitwarden: Bool = false) async {
+        guard let url = await Files.open(types: types), intent == .importOther else { return }
+        importResult = nil
+        if bitwarden {
+            importURL = url
+        } else {
+            let result = await model.importPlain(url)
+            if intent == .importOther, let result { importResult = (result, false) }
+        }
+    }
+
+    @ViewBuilder func bitwardenImportForm(_ url: URL) -> some View {
+        Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+        labelledField("export password") {
+            SecureField("Leave blank for plain JSON", text: $importPass).fieldBackground()
+        }
+        HStack {
+            Button("Choose a different file") { resetImport() }
+                .buttonStyle(PillButtonStyle(prominent: false))
+            Spacer()
+            if model.busy { ProgressView().controlSize(.small) }
+            Button("Import logins") {
+                let password = importPass
+                importPass = ""
+                Task {
+                    let result = await model.importBitwarden(url, exportPassword: password)
+                    if intent == .importOther, importURL == url, let result {
+                        importResult = (result, true)
+                        resetImport()
+                    }
+                }
+            }
+            .buttonStyle(PillButtonStyle())
+        }
+        .disabled(model.busy)
     }
 
     @ViewBuilder var exportOther: some View {
@@ -413,7 +412,7 @@ struct SettingsView: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.red.opacity(0.3), lineWidth: 0.5))
     }
 
-    func importSummary(_ r: ImportResult, bitwarden: Bool = false) -> some View {
+    func importSummary(_ r: ImportResult, bitwarden: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Label(summary(r), systemImage: "checkmark.circle.fill")
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(.green)

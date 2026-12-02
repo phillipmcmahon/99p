@@ -89,7 +89,9 @@ user already has.
   and the layout's ciphertext limit. Additional PIV certificates or objects
   may consume storage before that limit is reached. A raw body over 1 MiB,
   a ciphertext over the layout limit, or a card reporting NVM full (`6A84`)
-  yields `Error::Capacity`.
+  yields `Error::Capacity`. The desktop apps display the relevant limit and
+  required size for software rejections. For `6A84` they report that the card
+  rejected the write because PIV storage was insufficient.
 
 ## 3. Manifest (`0x5FC200`, 88 bytes)
 
