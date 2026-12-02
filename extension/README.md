@@ -38,7 +38,7 @@ wherever the folder lives (it is the e2e test key in `e2e/test-key.txt`; the
 extension is never packed with a private key). The app allows that id and writes the native host manifest for
 it at launch.
 
-See the [fork update notes](../docs/releases/unreleased.md).
+See the [v0.1.5 release notes](../docs/releases/v0.1.5.md).
 
 Tests: `node --test extension/test/*.test.js`. Detection on sample pages in
 Chromium: `node extension/e2e/detect.js`. End-to-end in Chromium, with the

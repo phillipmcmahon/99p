@@ -36,5 +36,5 @@ Save a backup file** with a recovery key and **Restore a backup file** on a
 fresh dedicated YubiKey. Restore with the old passphrase and the backup's
 recovery key. Check the destination has room before importing. The app
 creates new vaults in A/B mode and has no single-bank switch. See the
-[fork update notes](../docs/releases/unreleased.md) and the
+[v0.1.5 release notes](../docs/releases/v0.1.5.md) and the
 [backup procedure](../docs/SPEC.md#131-99p-encrypted).

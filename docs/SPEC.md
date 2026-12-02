@@ -613,7 +613,7 @@ Bridge to app, first message on every connection:
 
 Extension to app:
 - `{"type":"cancel","req_id":"r1"}` when the extension gives up (3 min timeout).
-- `{"type":"hello","ext_version":"1.0.0"}` → `{"type":"hello","app_version":"…","locked":true}`
+- `{"type":"hello","ext_version":"1.0.1"}` → `{"type":"hello","app_version":"…","locked":true}`
 - `{"type":"fill_request","req_id":"r1","mode":"login"|"signup"|"totp"|"identity","host":"github.com","origin":"https://github.com","username":"optional","favicon_png":"base64, optional"}`
   - The service worker derives the destination from Chrome's content-script
     sender URL and document ID, or the tab URL for toolbar and shortcut

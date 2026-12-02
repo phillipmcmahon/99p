@@ -77,5 +77,5 @@ Run anyway).
   provision a fresh dedicated YubiKey, then use **Restore a backup file**
   with the old passphrase and the backup's recovery key. The destination
   vault must have room for the import. The tray app creates A/B vaults and
-  has no single-bank switch. See the [fork update notes](../docs/releases/unreleased.md)
+  has no single-bank switch. See the [v0.1.5 release notes](../docs/releases/v0.1.5.md)
   and the [backup procedure](../docs/SPEC.md#131-99p-encrypted).
