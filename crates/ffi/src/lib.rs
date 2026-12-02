@@ -363,6 +363,11 @@ pub unsafe extern "C" fn p99_pin_tries(s: *mut P99Session, out_left: *mut u32) -
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn p99_reset_piv(s: *mut P99Session, expected_serial: u32) -> P99Status {
+    guard(|| txn(&mut *unsafe { session(s) }?, |s| s.reset_piv(expected_serial)))
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn p99_pin_attempts(s: *mut P99Session, out_left: *mut u32, out_limit: *mut u32) -> P99Status {
     guard(|| {
         if out_left.is_null() {

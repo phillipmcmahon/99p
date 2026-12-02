@@ -341,6 +341,7 @@ below is in the core's PIV client, so `MockYubiKey` covers it all.
 | Generate key | `00 47 00 82` | `AC 09 80 01 11 AA 01 03 AB 01 02` (P-256, PIN always, touch always) → `7F 49 .. 86 41 04 X Y` |
 | VERIFY PIN | `00 20 00 80` | PIN padded with `FF` to 8 bytes; no data asks for the tries left (`63Cx`, capped at 15) |
 | PIN / PUK metadata | `00 F7 00 80` / `81` | 05 is-default, 06 (total, remaining) tries (fw ≥ 5.3) |
+| Bio metadata | `00 F7 00 96` | Present on Bio keys, including those with no fingerprints enrolled |
 | Change PIN / PUK | `00 24 00 80` / `81` | old (8) \|\| new (8), padded |
 | Unblock PIN | `00 2C 00 80` | PUK (8) \|\| new PIN (8), padded |
 | Set PIN retries | `00 FA <pin> <puk>` | YubiKey only; needs mgmt auth **and** a verified PIN; resets PIN and PUK to `123456` / `12345678` |
@@ -395,8 +396,8 @@ management key authentication.
 3. **Slot 0x82**: if metadata shows a key already there, stop and ask (it might
    be the user's). The UI may offer another retired slot (82..95).
 4. **PIN and PUK** must be the factory defaults (metadata `05` on fw ≥ 5.3;
-   otherwise the default PIN must verify). If not, stop: the user resets PIV
-   (`99p piv-reset <serial>`) or uses another key.
+   otherwise the default PIN must verify). If not, stop: the user can choose
+   **Reset YubiKey PIV** or use another key.
 5. Create the salt; derive `P` and `PIN`.
 6. Authenticate the management key, VERIFY `123456`, then SET PIN RETRIES
    to the selected PIN limit (1–255) and one PUK attempt
@@ -414,6 +415,21 @@ setting it up again needs a PIV reset first.
 The retry limit is stored and enforced by each YubiKey. Setting it resets the
 PIN and PUK to factory values, so the app applies it only during provisioning
 of a fresh key. Settings shows the current limit on firmware with PIN metadata.
+
+**Resetting PIV.** The desktop apps offer **Reset YubiKey PIV** in Settings,
+on the unlock screen, and during setup, including when no vault can be opened.
+The user types the serial displayed in the confirmation. In one card
+transaction, re-read the serial and check for supported YubiKey 5 hardware
+before using any PIN or PUK attempts. Reject Bio keys with shared authentication.
+Block the PIN and PUK if needed, then send PIV RESET (§7). Close the old session
+and re-list the card. When the target has no vault, open its setup screen.
+An interruption may leave the credentials blocked before the erase completes.
+The same confirmed operation can be retried on that key.
+
+PIV reset erases the on-card vault and other user PIV keys, certificates
+and data, and restores the factory PIV credentials and retry counters.
+The attestation slot F9 and other YubiKey 5 applications are unaffected.
+The CLI command `99p piv-reset <serial>` uses the same reset procedure.
 
 ### 8.2 Crash-safe management key rotation
 
@@ -578,6 +594,10 @@ when they were written, which is acceptable.
   transaction without a touch (§9.2). For both calls the mode argument is
   true for single bank and false for A/B. `p99_capacity` reports the
   current mode as `"single"` or `"ab"`.
+- `p99_reset_piv` accepts a selected session and a confirmed card serial.
+  It does not require unlocking the vault. It clears session secrets and
+  uses one exclusive card transaction to reset the confirmed YubiKey 5 (§8.1).
+  Close and re-list the card afterwards to discover the fresh PIV state.
 - `p99_mock_enable` / `p99_mock_set_present` drive in-memory cards for
   development and UI tests and never touch real hardware.
 - `p99_import_bitwarden` takes a UTF-8 Bitwarden JSON export and the raw

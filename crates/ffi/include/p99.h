@@ -52,6 +52,10 @@ P99Status p99_pin_tries(P99Session *s, uint32_t *out_left);
 /* Also reports the configured limit. out_limit may be NULL. A limit of 0
  * means unavailable on this firmware, and out_left is capped at 15. */
 P99Status p99_pin_attempts(P99Session *s, uint32_t *out_left, uint32_t *out_limit);
+/* Destructive PIV reset on a confirmed YubiKey 5, in one card transaction.
+ * Requires the current card to match expected_serial. Close and reopen the
+ * session to discover the reset card. Callable without unlocking the vault. */
+P99Status p99_reset_piv(P99Session *s, uint32_t expected_serial);
 void      p99_lock(P99Session *s);
 _Bool     p99_is_unlocked(P99Session *s);
 
