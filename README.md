@@ -1,8 +1,8 @@
 <p align="center"><img src="docs/logo.png" width="128" alt="99passwords logo"></p>
 
 <p align="center">
-  <a href="https://github.com/bramsoffchains/99p/actions/workflows/ci.yml"><img src="https://github.com/bramsoffchains/99p/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/bramsoffchains/99p/releases/latest"><img src="https://img.shields.io/github/v/release/bramsoffchains/99p" alt="Latest release"></a>
+  <a href="https://github.com/phillipmcmahon/99p/actions/workflows/ci.yml"><img src="https://github.com/phillipmcmahon/99p/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/phillipmcmahon/99p/releases/latest"><img src="https://img.shields.io/github/v/release/phillipmcmahon/99p" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/platform-macOS%2014%2B%20%7C%20Windows%2010%2B-lightgrey.svg" alt="Platform: macOS 14+, Windows 10+">
 </p>
@@ -15,10 +15,9 @@ A password manager for macOS and Windows whose vault lives **only on your
 YubiKey**. No cloud, no account, no vault file on your computer. To unlock it you type your master
 password and touch the key.
 
-[**Unreleased changes in this fork**](docs/releases/unreleased.md) covers the
-autofill and vault hardening merged after upstream v0.1.4. The upstream
-release links below are for upstream binaries. Build from this fork to use
-its changes.
+[**v0.1.5 release notes**](docs/releases/v0.1.5.md) cover this fork's browser
+and vault security updates and the steps for moving an existing vault to
+Argon2id.
 
 ## Sneak peek
 
@@ -80,7 +79,7 @@ You need a Mac with macOS 14 or later and a YubiKey 5.
 ### 1. The app
 
 Download `99passwords-…-macos-arm64.zip` from the
-[latest release](https://github.com/bramsoffchains/99p/releases/latest)
+[latest release](https://github.com/phillipmcmahon/99p/releases/latest)
 (Apple silicon), unzip it and move `99passwords.app` into Applications. The
 app is not signed with an Apple Developer ID, so the first time macOS blocks
 it: open it once, then click **Open Anyway** in System Settings → Privacy &
@@ -109,7 +108,7 @@ it in System Settings → General → Login Items.
 
 You need Windows 10 or 11 (x64 or ARM64) and a YubiKey 5. Download
 `99passwords-…-windows-x64.zip` or `…-windows-arm64.zip` from the
-[latest release](https://github.com/bramsoffchains/99p/releases/latest), unzip
+[latest release](https://github.com/phillipmcmahon/99p/releases/latest), unzip
 it somewhere that stays put (for example `%LOCALAPPDATA%\Programs\99passwords`)
 and run `99passwords.exe`. It is not code-signed yet, so SmartScreen may warn
 the first time: click **More info**, then **Run anyway**. The app lives in the
@@ -142,7 +141,7 @@ That's it: the app connects Chrome to your vault by itself every time it
 starts. Keep the app running and unlock it. On a login page over HTTPS on
 port 443, click the 99passwords icon in the field or press Cmd+Shift+L
 (Ctrl+Shift+L on Windows). Save each hostname explicitly on the login,
-including any `www.` or subdomain aliases. After updating from upstream,
+including any `www.` or subdomain aliases. After upgrading to this release,
 reload the extension from the fork's `extension/` folder and refresh any
 open login pages.
 
