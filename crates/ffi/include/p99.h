@@ -119,6 +119,12 @@ P99Status p99_export_plain(P99Session *s, uint32_t format, P99Buf *out);
  * {"imported":12,"skipped":[{"line":4,"reason":".."}]} */
 P99Status p99_import_plain(P99Session *s, const uint8_t *data, size_t len, P99Buf *out_json);
 
+/* Bitwarden login JSON import (SPEC 13.3). For a password-protected export,
+ * pass the export password as exact UTF-8 bytes. For plaintext pass NULL,0.
+ * Same report as p99_import_plain; "line" is the item's one-based index. */
+P99Status p99_import_bitwarden(P99Session *s, const uint8_t *data, size_t len,
+                               const uint8_t *password, size_t password_len, P99Buf *out_json);
+
 /* Generators (no session needed). class_flags: 1 lower, 2 upper, 4 digits,
  * 8 symbols, 16 avoid ambiguous characters. length 4..128, words 3..20. */
 P99Status p99_gen_password(uint32_t length, uint32_t class_flags, P99Buf *out);

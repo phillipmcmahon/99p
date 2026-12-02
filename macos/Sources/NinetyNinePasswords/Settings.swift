@@ -27,13 +27,14 @@ struct VaultStorageModePicker: View {
 
 /// What the user wants to do, each with its own page.
 enum TransferIntent: Hashable {
-    case saveFile, restoreFile, importOther, exportOther
+    case saveFile, restoreFile, importOther, importBitwarden, exportOther
 
     var title: String {
         switch self {
         case .saveFile: return "Save a backup file"
         case .restoreFile: return "Restore a backup file"
         case .importOther: return "Import from another app"
+        case .importBitwarden: return "Import Bitwarden JSON"
         case .exportOther: return "Export to another app"
         }
     }
@@ -73,6 +74,7 @@ struct SettingsView: View {
                     case .saveFile: saveFile
                     case .restoreFile: restoreFile
                     case .importOther: importOther
+                    case .importBitwarden: importBitwarden
                     case .exportOther: exportOther
                     }
                 }
@@ -134,6 +136,9 @@ struct SettingsView: View {
             Divider()
             IntentRow(icon: "square.and.arrow.down", title: "Import from another app",
                       detail: "From 1Password, Bitwarden or Chrome (CSV), or a 99passwords JSON file.") { intent = .importOther }
+            Divider()
+            IntentRow(icon: "doc.badge.plus", title: "Import Bitwarden JSON",
+                      detail: "Logins from a plain or password-protected Bitwarden export.") { intent = .importBitwarden }
         }
         group("Take passwords out") {
             IntentRow(icon: "square.and.arrow.up", title: "Export to another app",
@@ -169,7 +174,7 @@ struct SettingsView: View {
 
     var version: String {
         let info = Bundle.main.infoDictionary ?? [:]
-        let v = info["CFBundleShortVersionString"] as? String ?? "0.1.6"
+        let v = info["CFBundleShortVersionString"] as? String ?? "0.1.7"
         let b = info["CFBundleVersion"] as? String ?? "1"
         return "Version \(v) (\(b))"
     }
@@ -257,6 +262,47 @@ struct SettingsView: View {
             .buttonStyle(PillButtonStyle(fullWidth: true))
             .disabled(model.busy)
         if let r = plainResult { importSummary(r) }
+    }
+
+    @ViewBuilder var importBitwarden: some View {
+        Text("In Bitwarden, export as JSON or choose Password protected for encrypted JSON.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if let url = importURL {
+            Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+            labelledField("export password") {
+                SecureField("Leave blank for plain JSON", text: $importPass).fieldBackground()
+            }
+            HStack {
+                Button("Choose a different file") { resetImport() }
+                    .buttonStyle(PillButtonStyle(prominent: false))
+                Spacer()
+                if model.busy { ProgressView().controlSize(.small) }
+                Button("Import logins") {
+                    let password = importPass
+                    importPass = ""
+                    Task {
+                        if let result = await model.importBitwarden(url, exportPassword: password) {
+                            plainResult = result
+                            resetImport()
+                        }
+                    }
+                }
+                .buttonStyle(PillButtonStyle())
+            }
+            .disabled(model.busy)
+        } else {
+            Button {
+                Task {
+                    if let url = await Files.open(types: [.json]) {
+                        plainResult = nil
+                        importURL = url
+                    }
+                }
+            } label: { Label("Choose Bitwarden JSON…", systemImage: "doc") }
+            .buttonStyle(PillButtonStyle(fullWidth: true))
+            .disabled(model.busy)
+        }
+        if let r = plainResult { importSummary(r, bitwarden: true) }
     }
 
     @ViewBuilder var exportOther: some View {
@@ -367,14 +413,22 @@ struct SettingsView: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.red.opacity(0.3), lineWidth: 0.5))
     }
 
-    func importSummary(_ r: ImportResult) -> some View {
+    func importSummary(_ r: ImportResult, bitwarden: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Label(summary(r), systemImage: "checkmark.circle.fill")
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(.green)
-            if let first = r.skipped.first {
+            if bitwarden {
+                ForEach(r.skipped.prefix(10), id: \.line) { item in
+                    Text("Item \(item.line): \(item.reason)").font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Text("If you used a plaintext export, delete it when you’re done.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            } else if let first = r.skipped.first {
                 Text("Line \(first.line): \(first.reason)").font(.system(size: 11)).foregroundStyle(.secondary)
             }
-            Text("Now delete the plaintext file you imported.").font(.system(size: 11)).foregroundStyle(.secondary)
+            if !bitwarden {
+                Text("Now delete the plaintext file you imported.").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
         }
     }
 

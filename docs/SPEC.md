@@ -560,6 +560,10 @@ when they were written, which is acceptable.
   current mode as `"single"` or `"ab"`.
 - `p99_mock_enable` / `p99_mock_set_present` drive in-memory cards for
   development and UI tests and never touch real hardware.
+- `p99_import_bitwarden` takes a UTF-8 Bitwarden JSON export and the raw
+  UTF-8 export password for password-protected files (§13.3). Pass null
+  with length zero for plain JSON. The import report uses the same shape
+  as `p99_import_plain`. Its `line` is the one-based position in `items`.
 
 ### 11.3 Entry JSON (`p99_upsert_entry`)
 
@@ -772,6 +776,41 @@ rewrite a live card's PIN during the migration.
 - CSV export covers live logins only (lossy); app links (`androidapp://`) become a `URL` custom field.
 - Written by a small encoder in the core (no serde). Files are created 0600,
   and the UI recommends deleting them afterwards.
+
+### 13.3 Bitwarden login JSON (import only)
+
+- The macOS and Windows apps import Bitwarden plain JSON or **Password
+  protected** encrypted JSON without network access. An **Account
+  restricted** file requires its Bitwarden account or organisation key.
+  Re-export that file in one of the supported formats.
+- Encrypted exports derive 32 bytes from the export password as exact
+  UTF-8. For PBKDF2-HMAC-SHA256 (type 0), the salt is the bytes of its
+  string in the file. For Argon2id v1.3 (type 1), the salt is SHA-256 of
+  those bytes. Derive the AES-256 and HMAC-SHA256 keys by HKDF-SHA256
+  Expand from the 32-byte key with `enc` and `mac` as the respective
+  info strings. Both the validation string and export payload use
+  `2.<base64 IV>|<base64 ciphertext>|<base64 MAC>`. Verify HMAC over
+  IV and ciphertext before decrypting AES-CBC and removing PKCS#7
+  padding. Decrypted export bytes stay in memory.
+- Limit input to 16 MiB. Before derivation enforce PBKDF2 iteration
+  counts from 5,000 to 2,000,000 or Argon2id settings of 2–10 passes,
+  16–1,024 MiB and 1–16 lanes.
+- Map login names, usernames, passwords, supported TOTP codes, notes
+  and text, hidden and boolean fields. Unsupported OTP strings and
+  URIs that cannot be safely represented by a host become protected
+  custom fields. Default, base-domain and host URI rules can produce
+  exact web hostnames for 99passwords. Preserve explicit URL, prefix,
+  regex, never, port-specific and non-web URIs as protected fields.
+- Skip non-login, trashed, malformed, duplicate-ID and passkey-only
+  items. Passkeys, attachments, password history, organisation and
+  folder metadata do not transfer. A login with a Bitwarden UUID uses
+  the first eight bytes of SHA-256 interpreted as little-endian. Hash
+  `"99p/v1/bitwarden/item-id"` followed by the lowercased UUID text.
+  An item without an ID gets a random ID. Re-importing UUID-backed
+  items updates their matching 99passwords entries.
+- Apply the accepted items in one regular vault save after parsing and
+  authentication. Existing card capacity and stale-session checks still
+  apply. See the [Bitwarden export documentation](https://bitwarden.com/help/encrypted-export/).
 
 ## 14. Threat model (summary)
 

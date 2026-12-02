@@ -50,3 +50,14 @@ available key storage. An interrupted single-bank save can make the vault
 unreadable. Save an encrypted backup before changing modes and keep the
 YubiKey connected until the operation finishes. A vault that exceeds the
 A/B layout stays in single-bank mode if you request A/B.
+
+## Import Bitwarden logins
+
+In Bitwarden, export as **.json**, or choose **.json (Encrypted)** and
+**Password protected**. Unlock 99passwords, open **Settings → Import
+Bitwarden JSON**, choose the file, and enter the export password if it
+is encrypted. Leave the password blank for plain JSON.
+
+The import reports skipped items. Re-importing a login with the same
+Bitwarden item ID updates the matching 99passwords entry. Review the
+[supported fields and export types](../docs/SPEC.md#133-bitwarden-login-json-import-only).
