@@ -41,7 +41,7 @@ public sealed class VaultException : Exception
         P99Status.Locked => "The vault is locked.",
         P99Status.TouchTimeout => "No touch. Tap the YubiKey when it blinks.",
         P99Status.WrongPin => "Wrong master password.",
-        P99Status.PinBlocked => "255 wrong master passwords: this YubiKey is blocked and its vault is gone.",
+        P99Status.PinBlocked => "This YubiKey is blocked and can no longer open its vault.",
         P99Status.Invalid => InvalidText(detail),
         _ => detail.Length == 0 ? $"YubiKey error ({(uint)code})." : $"YubiKey error: {detail}.",
     };
@@ -51,6 +51,11 @@ public sealed class VaultException : Exception
         var d = detail.Replace("invalid argument: ", "");
         return d.Length == 0 ? "That input was not accepted." : char.ToUpperInvariant(d[0]) + d[1..] + ".";
     }
+}
+
+public sealed record PasswordAttempts(int Remaining, int? Limit)
+{
+    public bool IsLowerBound => Limit == null && Remaining == 15;
 }
 
 // MARK: JSON shapes (snake_case, as the FFI writes them)
@@ -133,7 +138,7 @@ public static class FieldKind
     public const int Username = 0x01, Password = 0x02, Totp = 0x03, CardNumber = 0x04, CardExpiry = 0x05,
         CardCvv = 0x06, CardHolder = 0x07, Pin = 0x08, Note = 0x09, CustomText = 0x10, CustomSecret = 0x11,
         FirstName = 0x20, LastName = 0x21, Email = 0x22, Phone = 0x23, Street = 0x24, City = 0x25,
-        Postcode = 0x26, Region = 0x27, Country = 0x28;
+        Postcode = 0x26, Region = 0x27, Country = 0x28, WebsiteOrigin = 0x29;
 
     public static string Name(int k) => k switch
     {
@@ -155,6 +160,7 @@ public static class FieldKind
         Postcode => "Postcode",
         Region => "State / region",
         Country => "Country",
+        WebsiteOrigin => "Website",
         _ => "Field",
     };
 
@@ -292,12 +298,13 @@ public sealed unsafe class Session
         return new Session(p, reader);
     }
 
-    public static Session Provision(string reader, string passphrase, string label, bool singleBank = false)
+    public static Session Provision(string reader, string passphrase, string label, bool singleBank = false,
+        byte pinAttempts = byte.MaxValue)
     {
         IntPtr s = IntPtr.Zero;
         Vault.WithPassphrase(passphrase, (b, n) =>
         {
-            Vault.Check(Native.p99_provision_with_bank_mode(reader, (byte*)b, n, label, singleBank, out s));
+            Vault.Check(Native.p99_provision_with_options(reader, (byte*)b, n, label, singleBank, pinAttempts, out s));
             return true;
         });
         return new Session(s, reader);
@@ -312,7 +319,14 @@ public sealed unsafe class Session
         return (int)n;
     }
 
+    public PasswordAttempts ReadPasswordAttempts()
+    {
+        Vault.Check(Native.p99_pin_attempts(ptr, out var left, out var limit));
+        return new PasswordAttempts((int)left, limit == 0 ? null : (int)limit);
+    }
+
     public void Lock() => Native.p99_lock(ptr);
+    public void ResetPiv(uint expectedSerial) => Vault.Check(Native.p99_reset_piv(ptr, expectedSerial));
     public void Close() => Native.p99_close(ptr);
     public bool IsUnlocked => Native.p99_is_unlocked(ptr);
 
@@ -407,7 +421,8 @@ public sealed unsafe class Session
         return Vault.TakeJson<KnownKeys>(b);
     }
 
-    public void CloneTo(string reader, string label) => Vault.Check(Native.p99_clone_to(ptr, reader, label));
+    public void CloneTo(string reader, string label, byte pinAttempts = byte.MaxValue) =>
+        Vault.Check(Native.p99_clone_to_with_pin_attempts(ptr, reader, label, pinAttempts));
 
     public SyncResult SyncWith(string reader)
     {

@@ -51,7 +51,7 @@ user already has.
 | `0x5FC210`..`0x5FC217` | Bank A, chunks 0..7 |
 | `0x5FC220`..`0x5FC227` | Bank B, chunks 0..7 |
 | Slot `0x82` | P-256 vault key, PIN policy ALWAYS, touch policy ALWAYS |
-| PIN | 8 characters derived from the passphrase (§5.1), 255 tries |
+| PIN | 8 characters derived from the passphrase (§5.1), 1–255 attempts per card (setup defaults to 255) |
 | PUK | blocked at provisioning: there is no way to reset the PIN |
 
 - `OBJ_MAX = 3052` is the maximum bytes stored per object (the value inside
@@ -207,9 +207,11 @@ private key.
 1. Read the active bank (§9.3) without touching the card or using the PIN.
 2. `P`, then `PIN` (§5.1).
 3. VERIFY `PIN`. A wrong passphrase is refused here, before any touch, and
-   costs one of the 255 tries (`Error::WrongPin { tries_left }`; the app
-   shows the count after 10 wrong ones). At 0 the PIN is blocked (`Error::PinBlocked`) for good:
-   the PUK is blocked too, so the vault on this card is lost.
+   costs one attempt (`Error::WrongPin { tries_left }`). A correct PIN restores
+   the card's configured limit. The app shows the remaining attempts. On older
+   firmware the count is capped at 15 and the app displays it as a lower bound
+   at that value. At zero the PIN is blocked (`Error::PinBlocked`). The PUK is
+   already blocked, so the card cannot open the vault again.
 4. `Z = GENERAL AUTHENTICATE ECDH(slot 0x82, E)`, right after the VERIFY
    (PIN policy ALWAYS). The card blinks; the user touches.
 5. Derive `KEK`, open `wrapped_dek`, then open the ciphertext. Any failure
@@ -284,6 +286,7 @@ Field: 0x01 `kind` (u8), 0x02 `label` (custom kinds only), 0x03 `value`
 |---|---|
 | 0x01 Username, 0x02 Password, 0x07 CardHolder, 0x08 PIN, 0x09 Note, 0x10 CustomText, 0x11 CustomSecret, 0x04 CardNumber, 0x06 CardCVV | UTF-8 |
 | 0x20 FirstName, 0x21 LastName, 0x22 Email, 0x23 Phone, 0x24 Street (lines separated by `\n`), 0x25 City, 0x26 Postcode, 0x27 Region, 0x28 Country | UTF-8, not secret (Identity entries, for form autofill) |
+| 0x29 WebsiteOrigin | UTF-8 canonical HTTPS origin with an explicit non-default port, for login entries |
 | 0x05 CardExpiry | UTF-8 `YYYY-MM` |
 | 0x03 TOTP | `flags: u8 \|\| period: u8 \|\| secret` where flags bits 0-1 are the algorithm (0 SHA-1, 1 SHA-256, 2 SHA-512), bits 2-3 are digits − 6 (6, 7 or 8), bits 4-7 are 0; period 0 means 30 s; `secret` is the raw decoded key (not base32, not an `otpauth://` URI) |
 
@@ -305,12 +308,15 @@ port, path, userinfo and any trailing dot are removed when normalising a
 saved host. A leading `www.` stays in the saved value.
 
 The generic Rust host search ranks exact and subdomain matches, ignoring a
-leading `www.` for that search. The desktop apps apply a stricter check to
-browser fill requests. The browser must supply a canonical HTTPS origin on
-the default port and its hostname must equal a hostname stored on the login
-entry. For example, an entry for `example.com` does not authorise browser
-fills on `www.example.com` or `login.example.com` until those hosts are saved
-on the entry. See §12.2 for the document and form checks.
+leading `www.` for that search. For browser fills on HTTPS port 443 the
+desktop apps require an exact saved hostname. On other HTTPS ports login
+and one-time-code fills require a WebsiteOrigin field with the exact
+origin. The Website editor stores an explicit non-default HTTPS port in
+that field, separate from the legacy host list. For example,
+`https://example.com:8443` authorises just that origin. It does not
+authorise port 443, any other port or any other hostname. Older apps
+ignore the field when matching. Imported, hidden **Bitwarden URI** fields
+are informational. See §12.2 for the document and form checks.
 
 ## 7. PIV APDU profile
 
@@ -335,6 +341,7 @@ below is in the core's PIV client, so `MockYubiKey` covers it all.
 | Generate key | `00 47 00 82` | `AC 09 80 01 11 AA 01 03 AB 01 02` (P-256, PIN always, touch always) → `7F 49 .. 86 41 04 X Y` |
 | VERIFY PIN | `00 20 00 80` | PIN padded with `FF` to 8 bytes; no data asks for the tries left (`63Cx`, capped at 15) |
 | PIN / PUK metadata | `00 F7 00 80` / `81` | 05 is-default, 06 (total, remaining) tries (fw ≥ 5.3) |
+| Bio metadata | `00 F7 00 96` | Present on Bio keys, including those with no fingerprints enrolled |
 | Change PIN / PUK | `00 24 00 80` / `81` | old (8) \|\| new (8), padded |
 | Unblock PIN | `00 2C 00 80` | PUK (8) \|\| new PIN (8), padded |
 | Set PIN retries | `00 FA <pin> <puk>` | YubiKey only; needs mgmt auth **and** a verified PIN; resets PIN and PUK to `123456` / `12345678` |
@@ -389,20 +396,40 @@ management key authentication.
 3. **Slot 0x82**: if metadata shows a key already there, stop and ask (it might
    be the user's). The UI may offer another retired slot (82..95).
 4. **PIN and PUK** must be the factory defaults (metadata `05` on fw ≥ 5.3;
-   otherwise the default PIN must verify). If not, stop: the user resets PIV
-   (`99p piv-reset <serial>`) or uses another key.
+   otherwise the default PIN must verify). If not, stop: the user can choose
+   **Reset YubiKey PIV** or use another key.
 5. Create the salt; derive `P` and `PIN`.
-6. Authenticate the management key, VERIFY `123456`, SET PIN RETRIES 255 / 1
+6. Authenticate the management key, VERIFY `123456`, then SET PIN RETRIES
+   to the selected PIN limit (1–255) and one PUK attempt
    (this resets PIN and PUK to the defaults, which is why it comes first),
    send one wrong PUK so the PUK is **blocked**, and change the PIN to `PIN`.
-   With no PUK, nothing can reset the PIN: the 255th wrong passphrase bricks
-   the vault on this card (the PIV application can still be reset, empty).
+   Once the PIN limit is exhausted, the blocked PUK prevents recovery on this
+   card. The PIV application can still be reset, which clears the vault.
 7. Generate the P-256 key (PIN always, touch always). Store `Q_card`.
 8. Create the vault: random `vault_uuid` and `vault_secret`.
 9. Management key rotation, §8.2.
 
 A crash after step 6 leaves a card with a non-default PIN and no vault;
 setting it up again needs a PIV reset first.
+
+The retry limit is stored and enforced by each YubiKey. Setting it resets the
+PIN and PUK to factory values, so the app applies it only during provisioning
+of a fresh key. Settings shows the current limit on firmware with PIN metadata.
+
+**Resetting PIV.** The desktop apps offer **Reset YubiKey PIV** in Settings,
+on the unlock screen, and during setup, including when no vault can be opened.
+The user types the serial displayed in the confirmation. In one card
+transaction, re-read the serial and check for supported YubiKey 5 hardware
+before using any PIN or PUK attempts. Reject Bio keys with shared authentication.
+Block the PIN and PUK if needed, then send PIV RESET (§7). Close the old session
+and re-list the card. When the target has no vault, open its setup screen.
+An interruption may leave the credentials blocked before the erase completes.
+The same confirmed operation can be retried on that key.
+
+PIV reset erases the on-card vault and other user PIV keys, certificates
+and data, and restores the factory PIV credentials and retry counters.
+The attestation slot F9 and other YubiKey 5 applications are unaffected.
+The CLI command `99p piv-reset <serial>` uses the same reset procedure.
 
 ### 8.2 Crash-safe management key rotation
 
@@ -494,7 +521,9 @@ that the failure is detected (`NoValidVault`), not silently mixed.
 - **Clone**: keep the unlocked source YubiKey connected and insert the
   second key. Check that the source is current and the destination has no
   vault before provisioning. Provision B with the source's `P` and derived
-  PIN, give B its own 255 tries, and add B to `known_keys`. Save to B
+  PIN, the selected PIN limit, and one PUK attempt that is then used to block
+  the PUK. Add B to `known_keys`. The desktop apps default to the current
+  key’s limit if it reports one, otherwise 255. Save to B
   wrapped to `Q_B`, then update A so it knows about B. The clone shares the
   source `vault_uuid`, KDF ID and salt, so the same passphrase unlocks both.
 - **Sync**: check that the cards share the `vault_uuid`, KDF ID and salt.
@@ -553,13 +582,22 @@ when they were written, which is acceptable.
 - `p99_set_touch_callback` fires inside `p99_unlock` after the PIN check, right before the ECDH that waits for a touch, so the UI can
   prompt at the right moment. `p99_unlock` returns `P99_ERR_WRONG_PIN` for a
   wrong passphrase and `P99_ERR_PIN_BLOCKED` once tries run out;
-  `p99_pin_tries` reads the count without using one.
+  `p99_pin_tries` reads the count without using one. `p99_pin_attempts` also
+  returns the configured limit if PIN metadata is available. Zero in the
+  limit output indicates unavailable metadata, with remaining attempts capped at 15.
 - `p99_provision` creates an A/B vault (§8.1) and returns an unlocked
   session. `p99_provision_with_bank_mode` accepts an explicit mode.
+  `p99_provision_with_options` also accepts a PIN limit from 1 to 255.
+  `p99_clone_to_with_pin_attempts` selects the limit for a new clone.
+  The older provisioning and clone calls continue to use 255.
   `p99_set_single_bank` changes the mode on an unlocked vault in a card
   transaction without a touch (§9.2). For both calls the mode argument is
   true for single bank and false for A/B. `p99_capacity` reports the
   current mode as `"single"` or `"ab"`.
+- `p99_reset_piv` accepts a selected session and a confirmed card serial.
+  It does not require unlocking the vault. It clears session secrets and
+  uses one exclusive card transaction to reset the confirmed YubiKey 5 (§8.1).
+  Close and re-list the card afterwards to discover the fresh PIV state.
 - `p99_mock_enable` / `p99_mock_set_present` drive in-memory cards for
   development and UI tests and never touch real hardware.
 - `p99_import_bitwarden` takes a UTF-8 Bitwarden JSON export and the raw
@@ -583,8 +621,8 @@ string because it is a full u64. Hosts are lowercased and deduplicated. A
 TOTP value is a base32 secret with default parameters (SHA-1, 6 digits,
 30 s). The fields array replaces the entry's fields, so the app reveals
 the old values before editing. Username, CardHolder, CardExpiry and
-CustomText are not secret and appear in `p99_list_entries`; every other
-kind only through `p99_reveal_field`.
+CustomText and WebsiteOrigin are not secret and appear in
+`p99_list_entries`. Secret values appear only through `p99_reveal_field`.
 
 ## 12. Browser bridge
 
@@ -636,28 +674,29 @@ Bridge to app, first message on every connection:
 
 Extension to app:
 - `{"type":"cancel","req_id":"r1"}` when the extension gives up (3 min timeout).
-- `{"type":"hello","ext_version":"1.0.2"}` → `{"type":"hello","app_version":"…","locked":true}`
+- `{"type":"hello","ext_version":"1.0.3"}` → `{"type":"hello","app_version":"…","locked":true}`
 - `{"type":"open","req_id":"o1"}` opens the desktop panel and replies
   `{"type":"opened","req_id":"o1"}` once it is shown. The extension sends
   this from the explicit **Open 99passwords** menu action in a top-frame
-  HTTPS document. It carries no site or credential data. The default-port,
-  saved-host and form checks still apply to autofill.
-- `{"type":"fill_request","req_id":"r1","mode":"login"|"signup"|"totp"|"identity","host":"github.com","origin":"https://github.com","username":"optional","favicon_png":"base64, optional"}`
+  HTTPS document. It carries no site or credential data.
+- `{"type":"fill_request","req_id":"r1","mode":"login"|"username"|"signup"|"totp"|"identity","host":"github.com","origin":"https://github.com","username":"optional","favicon_png":"base64, optional"}`
   - The service worker derives the destination from Chrome's content-script
     sender URL and document ID, or the tab URL for toolbar and shortcut
-    requests. The app requires a canonical HTTPS origin on the default port
-    and displays the whole origin. Browser logins and TOTP use only exact
-    hostnames explicitly saved on the entry. Add another hostname to the
-    entry to authorise that site, including a `www.` alias.
-  - App reply: `{"type":"fill","req_id":"r1","host":"github.com","username":"…","password":"…","totp":"123456"}`,
+    requests. The app validates and displays the canonical HTTPS origin
+    and matches the saved website as defined in §6.6. Identity fills remain
+    limited to the default HTTPS port.
+  - `username` fills a username-only sign-in step. The app replies with
+    just the username and Chrome requests a new fill after the page
+    advances to the password step.
+  - App reply: `{"type":"fill","req_id":"r1","host":"github.com","origin":"https://github.com","username":"…","password":"…","totp":"123456"}`,
     `{"type":"cancel","req_id":"r1"}` or `{"type":"error","req_id":"r1","code":"locked"}`.
   - For `signup`, the app shows Create Login with the generator; "Fill & Save"
     saves to the card **before** replying with `fill`. Regenerating updates the
     same entry id. Until then, each change to Create Login's password
     (regenerated or edited) is sent as
-    `{"type":"fill_preview","req_id":"r1","host":"github.com","password":"…"}`,
-    which does not end the request; the extension fills it into the page's
-    password fields at once if `req_id` and `host` match. Closing Create Login
+    `{"type":"fill_preview","req_id":"r1","host":"github.com","origin":"https://github.com","password":"…"}`,
+    which does not end the request. The extension binds preview and final
+    replies to the active request and origin. Closing Create Login
     without saving leaves the last one in the page, unsaved.
   - `identity` is sent for forms with two or more name, email, phone or address
     fields (or a lone email field) and no password or code field, or when the
@@ -667,8 +706,11 @@ Extension to app:
     replies `{"type":"fill",…,"identity":{"first_name","last_name","email","phone","street","city","postcode","region","country"}}`
     (present keys only). The page fills empty fields by `autocomplete` token,
     then by name/id/placeholder/label hints.
-- `{"type":"has_match","req_id":"m1","host":"github.com"}` →
-  `{"type":"has_match","req_id":"m1","match":true,"locked":false,"logins":[{"id":"7","name":"GitHub","username":"alice"}],"identities":[{"id":"12","name":"Ada Lovelace"}]}`.
+- `{"type":"has_match","req_id":"m1","host":"github.com","origin":"https://github.com"}` →
+  `{"type":"has_match","req_id":"m1","origin":"https://github.com","match":true,"locked":false,"logins":[{"id":"7","name":"GitHub","username":"alice"}],"identities":[{"id":"12","name":"Ada Lovelace"}]}`.
+  The app accepts older queries without an origin on port 443. On other
+  ports the extension requires the exact origin in match, preview and
+  fill replies.
   Drives the red dot on the toolbar icon and the dropdown under a login
   field. `logins` are the host's login entries (same rule as the panel's
   suggestions, at most 20) with name and username only, never a secret.
@@ -676,8 +718,8 @@ Extension to app:
   full name) only, listed in an identity field's dropdown. While the vault is
   locked, `match` is false and both lists are empty.
 - `fill_request` may carry `"entry_id":"7"`, the login or identity picked in
-  that dropdown. If the vault is unlocked and that entry is one of the host's
-  logins (`login`) or an identity (`identity`), the app fills it without
+  that dropdown. If the vault is unlocked and that entry matches the site
+  (`login`, `username`) or is an identity (`identity`), the app fills it without
   showing the panel; otherwise it shows the panel as usual.
 - Clicking the 99passwords icon in a field opens a menu: the site's logins,
   then "Generate a strong password", "Save new login" and "Open 99passwords".
@@ -771,16 +813,26 @@ rewrite a live card's PIN during the migration.
 
 ### 13.2 Plaintext (behind a typed confirmation and a warning)
 
-- CSV, Chrome-compatible: `name,url,username,password,note`, plus an optional
-  `otpauth` column. Import also accepts the 1Password and Bitwarden CSV column
-  names.
+- CSV: `name,url,username,password,note`, plus an optional `otpauth` column.
+  Import also accepts the 1Password and Bitwarden CSV column
+  names. A login can import multiple Website values from comma- or newline-separated
+  URIs in a quoted CSV cell or from multiple URL columns. Deduplicate exact hostnames
+  and exact HTTPS origins separately. An explicit non-default HTTPS port is stored
+  with the hostname as a WebsiteOrigin (§6.6). Unrepresentable URIs are kept as
+  `URL` custom fields. Bitwarden CSV omits per-URI match rules. Use a Bitwarden JSON
+  export to preserve those restrictions during import.
 - JSON (own schema, `"format":"99p-v1"`), lossless.
   `{"format":"99p-v1","exported_at":n,"entries":[{"id":"<16 hex>","kind":"login|card|note|custom|identity",
   "name","hosts":[],"created_at","updated_at","deleted","fields":[{"kind":"username|password|totp|card_number|
-  card_expiry|card_cvv|card_holder|pin|note|custom_text|custom_secret|first_name|last_name|email|phone|street|city|postcode|region|country","label"?,"value"|"value_b64"}],
+  card_expiry|card_cvv|card_holder|pin|note|custom_text|custom_secret|first_name|last_name|email|phone|street|city|postcode|region|country|website_origin","label"?,"value"|"value_b64"}],
   "extra":[{"tag","value_b64"}]}]}`. TOTP fields carry the packed bytes (§6.4) in `value_b64` plus an
   informational `otpauth` URI. Known keys and settings are not exported. Import keeps entry ids.
-- CSV export covers live logins only (lossy); app links (`androidapp://`) become a `URL` custom field.
+- CSV exports one row per live login and includes all its Websites. The `url`
+  cell contains saved hostnames as HTTPS URLs, followed by saved WebsiteOrigin
+  URLs with their exact ports. If there are multiple values, the cell is quoted
+  and contains one URL per line. 99passwords imports all the URLs into the same
+  login. Other CSV importers may expect a single URL per `url` cell. On CSV
+  import, app links (`androidapp://`) become a `URL` custom field.
 - Written by a small encoder in the core (no serde). Files are created 0600,
   and the UI recommends deleting them afterwards.
 
@@ -803,11 +855,13 @@ rewrite a live card's PIN during the migration.
   counts from 5,000 to 2,000,000 or Argon2id settings of 2–10 passes,
   16–1,024 MiB and 1–16 lanes.
 - Map login names, usernames, passwords, supported TOTP codes, notes
-  and text, hidden and boolean fields. Unsupported OTP strings and
-  URIs that cannot be safely represented by a host become protected
-  custom fields. Default, base-domain and host URI rules can produce
-  exact web hostnames for 99passwords. Preserve explicit URL, prefix,
-  regex, never, port-specific and non-web URIs as protected fields.
+  and text, hidden and boolean fields. Default, base-domain and host URI rules
+  can produce multiple Website values per login. Use exact hostnames for
+  standard HTTPS and exact WebsiteOrigin values for non-default HTTPS ports.
+  Paths, queries and fragments are omitted for these rules. Deduplicate equivalent
+  Website values while keeping different hostnames and ports distinct. Preserve
+  unsupported OTP strings and URIs with exact URL, prefix, regex or never rules,
+  non-web schemes or unrepresentable ports as protected custom fields.
 - Skip non-login, trashed, malformed, duplicate-ID and passkey-only
   items. Passkeys, attachments, password history, organisation and
   folder metadata do not transfer. A login with a Bitwarden UUID uses
@@ -826,7 +880,7 @@ rewrite a live card's PIN during the migration.
 | Steals the Mac, no YubiKey | favicon cache (opaque), prefs | anything in the vault |
 | Malware on the Mac, key plugged in, vault locked | **the ciphertext** (PIV data objects are readable without PIN) | `Z`: ECDH needs the PIN and a touch |
 | Same, vault unlocked | process memory, so everything (same-user code execution is out of scope); clipboard | |
-| Steals the YubiKey | ciphertext, unlimited touches, **255 passphrase guesses** checked by the card, then the vault on it is gone | `Z` for any guess the card refuses, so no offline guessing |
+| Steals the YubiKey | ciphertext, unlimited touches, **up to the configured number of passphrase guesses** checked by the card, then it cannot open the vault | `Z` for any guess the card refuses, so no offline guessing |
 | Extracts the key from the chip (lab attack, firmware bug) | `Z`, then offline guessing at the cost of the configured KDF | nothing, if the passphrase is weak |
 | Network | nothing; the core has no network code | |
 
@@ -836,7 +890,7 @@ rewrite a live card's PIN during the migration.
    tweak to `E` can force one touch per guess). Now the PIN is derived from
    the passphrase and the key has PIN policy ALWAYS, so each guess must be
    checked by the card when only the card and its stored data are exposed.
-   The card blocks after 255 wrong guesses. The touch still
+   The card blocks when its configured limit is exhausted. The touch still
    defends against remote attackers, who can now neither touch nor know the
    PIN.
 2. **No PUK.** The PUK is blocked at provisioning. The owner cannot reset
@@ -847,7 +901,7 @@ rewrite a live card's PIN during the migration.
    passphrase-derived key `P`. The existing container versions identify the
    KDF in their authenticated headers. An older build that only supports
    KDF ID 2 cannot open an ID 3 vault or export.
-4. **Denial of service**: anyone holding the card can make 255 wrong guesses,
+4. **Denial of service**: anyone holding the card can exhaust the retry limit,
    which blocks the PIN, and reset the PIV application, which destroys the
    vault. Mitigation: synced backup keys and `.99p` exports.
 5. Writing objects needs the management key, which only exists inside the
@@ -880,7 +934,7 @@ rewrite a live card's PIN during the migration.
    policy is offered on the firmware (we use ALWAYS).
 5. Management key default and algorithm on fw 5.7 (AES-192) versus 5.4 to 5.6
    (3DES), and metadata `05` default flag.
-6. SET PIN RETRIES 255 / 1 and blocking the PUK with one wrong try, then
+6. SET PIN RETRIES to a chosen PIN limit and one PUK attempt, block the PUK, then
    VERIFY and ECDH with PIN policy ALWAYS (fw 5.7.4).
 7. Speed of a full 24 KB save (8 chained PUT DATA plus read-back) and of an
    unlock including the touch.

@@ -67,9 +67,9 @@ Run anyway).
 ## Browser and vault upgrades
 
 - Rebuild the tray app and reload the unpacked Chrome or Edge extension
-  from the same checkout. Refresh open login pages. Use the exact saved
-  hostname over HTTPS on port 443. For aliases, add each hostname to the
-  entry. See the [extension guide](../extension/README.md).
+  from the same checkout. Refresh open login pages. In **Website**, save
+  the exact hostname for port 443 or the full HTTPS origin for another
+  port. Add aliases separately. See the [extension guide](../extension/README.md).
 - If the vault changed on the YubiKey after you unlocked it, the app
   rejects the write. Lock and unlock the key before retrying.
 - New vaults use Argon2id. Existing vaults keep their original derivation.

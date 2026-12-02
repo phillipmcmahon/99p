@@ -97,7 +97,7 @@ sealed class BridgeHandler : IBridgeDelegate
     readonly BridgeServer server = new();
     static Dispatcher Main => Application.Current.Dispatcher;
 
-    public string AppVersion => typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.1.9";
+    public string AppVersion => typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.1.10";
     public bool IsLocked => locked;
     public void SetLocked(bool v) => locked = v;
 
@@ -131,15 +131,16 @@ sealed class BridgeHandler : IBridgeDelegate
         else Model.BeginFill(request, reply);
     });
 
-    public void HasMatch(string host, Action<List<LoginSummary>, List<LoginSummary>, bool> reply) => Main.BeginInvoke(async () =>
+    public void HasMatch(BrowserSite site, Action<List<LoginSummary>, List<LoginSummary>, bool> reply) => Main.BeginInvoke(async () =>
     {
         if (Model is not { Screen: Screen.Unlocked } m)
         {
             reply(new(), new(), true);
             return;
         }
-        var logins = (await m.MatchingLogins(host)).Select(e => new LoginSummary(e.Id, e.Name, e.Username)).ToList();
-        var ids = (await m.Identities()).Select(e => new LoginSummary(e.Id, e.Name, null)).ToList();
+        var logins = (await m.MatchingLogins(site)).Select(e => new LoginSummary(e.Id, e.Name, e.Username)).ToList();
+        List<LoginSummary> ids = site.HasExplicitPort ? new() :
+            (await m.Identities()).Select(e => new LoginSummary(e.Id, e.Name, null)).ToList();
         reply(logins, ids, false);
     });
 

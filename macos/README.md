@@ -19,8 +19,9 @@ architecture of the app and native bridge before packaging them.
 - Chrome: load `extension/` unpacked. The app writes the native host manifest at
   launch and the bridge lives in `Contents/MacOS/99p-bridge`. Reload the
   extension from the same checkout as the app and refresh open login pages.
-  Press Cmd+Shift+L on an HTTPS login page on port 443. Save each hostname
-  explicitly on the entry. See the [extension guide](../extension/README.md).
+  Press Cmd+Shift+L on an HTTPS login page. In **Website**, save the exact
+  hostname for port 443 or the full HTTPS origin for another port.
+  See the [extension guide](../extension/README.md).
 - The gear in the footer opens **Settings**: auto-lock, **Clone my YubiKey**
   (clone the vault to an empty second YubiKey, sync one that is behind),
   encrypted `.99p` backup files with an optional recovery key, and plaintext

@@ -15,7 +15,9 @@ A password manager for macOS and Windows whose vault lives **only on your
 YubiKey**. No cloud, no account, no vault file on your computer. To unlock it you type your master
 password and touch the key.
 
-[**v0.1.9 release notes**](docs/releases/v0.1.9.md) cover the browser's
+[**v0.1.10 release notes**](docs/releases/v0.1.10.md) cover exact-port browser
+autofill, multi-Website import and export, password attempt limits and PIV reset.
+The [v0.1.9 notes](docs/releases/v0.1.9.md) cover the browser's
 **Open 99passwords** fix and how to update the matching extension.
 The [v0.1.8 notes](docs/releases/v0.1.8.md) explain the improved capacity
 errors and the combined macOS import screen. The
@@ -59,7 +61,10 @@ everything else it already does for you. So 99passwords puts the vault there.
   explicitly saved HTTPS hosts through the app.
 - Clone your vault to a second YubiKey, or export an encrypted backup file.
 - CSV/JSON import and export, to move in from another password manager or out.
-- Import Bitwarden logins from plain or password-protected JSON in Settings.
+  CSV exports all Websites as newline-separated URLs in one cell per login.
+- Import Bitwarden logins from CSV, plain JSON or password-protected JSON in Settings.
+  Supported URIs become Website values, including HTTPS sites on custom ports.
+  Use Bitwarden JSON if your logins have specific URI match rules.
 - Choose A/B or single-bank storage during setup or under **Settings → Vault
   storage**. A/B is the default and can recover from interrupted saves.
   Single bank increases the ciphertext limit from 23 KiB to 47 KiB, subject
@@ -71,7 +76,15 @@ everything else it already does for you. So 99passwords puts the vault there.
 - The live vault is encrypted on the YubiKey. You can separately export an
   encrypted backup file.
 - Normal unlock requires your master passphrase and a touch of the key.
-  The card checks the derived PIN and blocks it after 255 failed attempts.
+  The YubiKey blocks after the chosen number of consecutive wrong master
+  passwords. Choose 1–255 during vault setup or when cloning to a fresh key.
+  Setup defaults to 255. A clone defaults to the source key’s reported limit.
+  To apply a new limit to an existing vault, clone it to a fresh key and
+  verify you can unlock the clone.
+- **Reset YubiKey PIV** is available in Settings, on the unlock screen and
+  during setup. Type the selected YubiKey’s serial number to erase its vault
+  and other user PIV data. On a supported YubiKey 5, passkeys and other
+  applications are unaffected. The app opens setup again after the reset.
 - New vaults use Argon2id to derive the passphrase key. Existing vaults and
   encrypted backups keep their original derivation. To move an existing
   vault to Argon2id, see [encrypted backup and migration](docs/SPEC.md#131-99p-encrypted).
@@ -149,10 +162,11 @@ fine without it.
 4. Optional: click the puzzle icon in the toolbar and pin 99passwords.
 
 That's it: the app connects Chrome to your vault by itself every time it
-starts. Keep the app running and unlock it. On a login page over HTTPS on
-port 443, click the 99passwords icon in the field or press Cmd+Shift+L
-(Ctrl+Shift+L on Windows). Save each hostname explicitly on the login,
-including any `www.` or subdomain aliases. After upgrading to this release,
+starts. Keep the app running and unlock it. On an HTTPS login page, click
+the 99passwords icon in the field or press Cmd+Shift+L (Ctrl+Shift+L on
+Windows). In **Website**, save the exact hostname for port 443 or the
+full HTTPS origin for another port. Add any `www.` or subdomain aliases
+separately. After upgrading,
 reload the extension from the fork's `extension/` folder and refresh any
 open login pages.
 

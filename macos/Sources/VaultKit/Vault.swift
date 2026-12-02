@@ -33,7 +33,7 @@ public struct VaultError: Error, Equatable, LocalizedError {
         case P99_ERR_LOCKED: return "The vault is locked."
         case P99_ERR_TOUCH_TIMEOUT: return "No touch. Tap the YubiKey when it blinks."
         case P99_ERR_WRONG_PIN: return "Wrong master password."
-        case P99_ERR_PIN_BLOCKED: return "255 wrong master passwords: this YubiKey is blocked and its vault is gone."
+        case P99_ERR_PIN_BLOCKED: return "This YubiKey is blocked and can no longer open its vault."
         case P99_ERR_INVALID:
             let d = detail.replacingOccurrences(of: "invalid argument: ", with: "")
             return d.isEmpty ? "That input was not accepted." : d.prefix(1).uppercased() + d.dropFirst() + "."
@@ -63,6 +63,12 @@ func withBytes<T>(_ s: String, _ f: (UnsafePointer<UInt8>?, Int) throws -> T) re
     var a = Array(s.utf8)
     defer { for i in a.indices { a[i] = 0 } }
     return try a.withUnsafeBufferPointer { try f($0.baseAddress, $0.count) }
+}
+
+public struct PasswordAttempts: Equatable {
+    public let remaining: Int
+    public let limit: Int?
+    public var isLowerBound: Bool { limit == nil && remaining == 15 }
 }
 
 // MARK: - JSON shapes
@@ -169,7 +175,7 @@ public enum FieldKind {
         cardExpiry = 0x05, cardCVV = 0x06, cardHolder = 0x07, pin = 0x08, note = 0x09,
         customText = 0x10, customSecret = 0x11,
         firstName = 0x20, lastName = 0x21, email = 0x22, phone = 0x23, street = 0x24,
-        city = 0x25, postcode = 0x26, region = 0x27, country = 0x28
+        city = 0x25, postcode = 0x26, region = 0x27, country = 0x28, websiteOrigin = 0x29
 
     public static func name(_ k: Int) -> String {
         switch k {
@@ -191,6 +197,7 @@ public enum FieldKind {
         case postcode: return "Postcode"
         case region: return "State / region"
         case country: return "Country"
+        case websiteOrigin: return "Website"
         default: return "Field"
         }
     }
@@ -254,10 +261,11 @@ public final class Session {
     }
 
     /// The passphrase is NFC-normalised here, as SPEC §5.1 requires.
-    public static func provision(_ reader: String, passphrase: String, label: String, singleBank: Bool = false) throws -> Session {
+    public static func provision(_ reader: String, passphrase: String, label: String, singleBank: Bool = false,
+                                 pinAttempts: UInt8 = .max) throws -> Session {
         var p: OpaquePointer?
         try withBytes(passphrase.precomposedStringWithCanonicalMapping) { b, n in
-            try check(p99_provision_with_bank_mode(reader, b, n, label, singleBank, &p))
+            try check(p99_provision_with_options(reader, b, n, label, singleBank, pinAttempts, &p))
         }
         return Session(p!, reader: reader)
     }
@@ -268,14 +276,23 @@ public final class Session {
         }
     }
 
-    /// Wrong passphrases left before the YubiKey blocks (255 when fresh).
+    /// Wrong passphrases left before the YubiKey blocks.
     public func pinTriesLeft() throws -> Int {
         var n: UInt32 = 0
         try check(p99_pin_tries(ptr, &n))
         return Int(n)
     }
 
+    /// Remaining attempts and the card's configured limit, if available.
+    public func passwordAttempts() throws -> PasswordAttempts {
+        var left: UInt32 = 0
+        var limit: UInt32 = 0
+        try check(p99_pin_attempts(ptr, &left, &limit))
+        return PasswordAttempts(remaining: Int(left), limit: limit == 0 ? nil : Int(limit))
+    }
+
     public func lock() { p99_lock(ptr) }
+    public func resetPiv(expectedSerial: UInt32) throws { try check(p99_reset_piv(ptr, expectedSerial)) }
     public func close() { p99_close(ptr) }
     public var isUnlocked: Bool { p99_is_unlocked(ptr) }
 
@@ -353,8 +370,8 @@ public final class Session {
     }
 
     /// Makes the empty YubiKey in `reader` a clone of this vault. No touch.
-    public func cloneTo(_ reader: String, label: String) throws {
-        try check(p99_clone_to(ptr, reader, label))
+    public func cloneTo(_ reader: String, label: String, pinAttempts: UInt8 = .max) throws {
+        try check(p99_clone_to_with_pin_attempts(ptr, reader, label, pinAttempts))
     }
 
     /// Reconciles with another YubiKey holding this vault (one touch on it).

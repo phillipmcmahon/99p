@@ -121,6 +121,19 @@ struct SettingsView: View {
                 storageMode(current: capacity.mode == "single")
             }
         }
+        group("Failed password attempt limit") {
+            VStack(alignment: .leading, spacing: 4) {
+                if let limit = model.passwordAttempts?.limit {
+                    Text("\(limit) on this YubiKey").font(.system(size: 13, weight: .semibold))
+                } else {
+                    Text("Limit unavailable on this YubiKey").font(.system(size: 13, weight: .semibold))
+                }
+                Text("Set the limit during vault setup or when cloning to a new YubiKey.")
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14).padding(.vertical, 11)
+        }
         group("Protect your vault") {
             IntentRow(icon: "key.horizontal", title: "Clone my YubiKey",
                       detail: "Copy the vault to a second YubiKey and keep it somewhere safe.") { model.route = .backup }
@@ -138,6 +151,15 @@ struct SettingsView: View {
         group("Take passwords out") {
             IntentRow(icon: "square.and.arrow.up", title: "Export to another app",
                       detail: "An unencrypted CSV or JSON file, for moving to another password manager.") { intent = .exportOther }
+        }
+        if let card = model.currentCard {
+            group("YubiKey") {
+                IntentRow(icon: "trash", title: "Reset YubiKey PIV…",
+                          detail: "Erase this key’s vault and other PIV data so you can set it up again.") {
+                    model.resetTarget = card
+                }
+                .disabled(model.busy)
+            }
         }
         about
     }
@@ -169,7 +191,7 @@ struct SettingsView: View {
 
     var version: String {
         let info = Bundle.main.infoDictionary ?? [:]
-        let v = info["CFBundleShortVersionString"] as? String ?? "0.1.9"
+        let v = info["CFBundleShortVersionString"] as? String ?? "0.1.10"
         let b = info["CFBundleVersion"] as? String ?? "1"
         return "Version \(v) (\(b))"
     }

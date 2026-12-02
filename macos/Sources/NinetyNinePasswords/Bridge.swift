@@ -13,7 +13,7 @@ final class BridgeHandler: BridgeDelegate {
     private var locked = true
     let server = BridgeServer()
 
-    var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.9" }
+    var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.10" }
 
     var isLocked: Bool {
         lock.lock()
@@ -58,13 +58,14 @@ final class BridgeHandler: BridgeDelegate {
         }
     }
 
-    func bridge(hasMatch host: String, reply: @escaping ([LoginSummary], [LoginSummary], Bool) -> Void) {
+    func bridge(hasMatch site: BrowserSite, reply: @escaping ([LoginSummary], [LoginSummary], Bool) -> Void) {
         Task { @MainActor [weak self] in
             guard let model = self?.model, model.screen == .unlocked else { return reply([], [], true) }
-            let logins = await model.matchingLogins(host).map {
+            let logins = await model.matchingLogins(site).map {
                 LoginSummary(id: $0.id, name: $0.name, username: $0.username)
             }
-            let identities = await model.identities().map { LoginSummary(id: $0.id, name: $0.name, username: nil) }
+            let identities = site.hasExplicitPort ? [] :
+                await model.identities().map { LoginSummary(id: $0.id, name: $0.name, username: nil) }
             reply(logins, identities, false)
         }
     }
