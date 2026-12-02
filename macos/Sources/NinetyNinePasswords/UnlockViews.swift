@@ -371,13 +371,14 @@ struct PivResetConfirmation: View {
     let card: CardInfo
 
     var body: some View {
+        let serial = String(card.serial)
         VStack(alignment: .leading, spacing: 12) {
             Label("Reset YubiKey PIV", systemImage: "exclamationmark.triangle.fill").font(.headline)
-            Text("This permanently erases the vault and other user PIV keys, certificates and data on YubiKey \(card.serial). Verify any backups you need before continuing.")
+            Text("This permanently erases the vault and other user PIV keys, certificates and data on YubiKey \(serial). Verify any backups you need before continuing.")
                 .fixedSize(horizontal: false, vertical: true)
             Text("PIV credentials return to factory defaults. Passkeys and other YubiKey 5 applications are unaffected.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            TextField("Type serial \(card.serial) to confirm", text: $confirmation).fieldBackground()
+            TextField("Type serial \(serial) to confirm", text: $confirmation).fieldBackground()
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -385,7 +386,7 @@ struct PivResetConfirmation: View {
                     dismiss()
                     model.resetPiv(card)
                 }
-                .disabled(confirmation != String(card.serial) || model.busy)
+                .disabled(confirmation != serial || model.busy)
             }
         }
         .padding(20)
