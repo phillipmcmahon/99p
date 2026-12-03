@@ -15,7 +15,9 @@ A password manager for macOS and Windows whose vault lives **only on your
 YubiKey**. No cloud, no account, no vault file on your computer. To unlock it you type your master
 password and touch the key.
 
-[**v0.1.10 release notes**](docs/releases/v0.1.10.md) cover exact-port browser
+[**v0.1.11 release notes**](docs/releases/v0.1.11.md) cover the Firefox
+preview on macOS and Windows.
+The [v0.1.10 notes](docs/releases/v0.1.10.md) cover exact-port browser
 autofill, multi-Website import and export, password attempt limits and PIV reset.
 The [v0.1.9 notes](docs/releases/v0.1.9.md) cover the browser's
 **Open 99passwords** fix and how to update the matching extension.
@@ -57,8 +59,8 @@ everything else it already does for you. So 99passwords puts the vault there.
 - A menu bar app for macOS and a tray app for Windows (x64 and ARM64) to
   browse, search, add and edit logins, cards, secure notes and identities,
   with one-time (TOTP) codes and a password generator.
-- A Chrome extension (Edge works too on Windows) that fills logins on
-  explicitly saved HTTPS hosts through the app.
+- Browser autofill for Chrome, Edge on Windows and Firefox (preview) on
+  explicitly saved HTTPS sites.
 - Clone your vault to a second YubiKey, or export an encrypted backup file.
 - CSV/JSON import and export, to move in from another password manager or out.
   CSV exports all Websites as newline-separated URLs in one cell per login.
@@ -170,6 +172,14 @@ separately. After upgrading,
 reload the extension from the fork's `extension/` folder and refresh any
 open login pages.
 
+### 3. Firefox preview
+
+Install the matching desktop app and launch it once. In Firefox 153 or later,
+temporarily load the unsigned XPI from the
+[release](https://github.com/phillipmcmahon/99p/releases/latest).
+See the [Firefox instructions](extension/README.md#firefox) for temporary
+installation, permanent installation with a Mozilla-signed XPI and source builds.
+
 More details: [`macos/README.md`](macos/README.md) and
 [`windows/README.md`](windows/README.md) for the apps and
 [`extension/README.md`](extension/README.md) for the extension.
@@ -185,13 +195,13 @@ crates/
             Windows WinSCard)
   ffi/      p99-ffi: plain C ABI (staticlib, and a DLL for Windows), include/p99.h
   cli/      99p: small admin CLI for a real YubiKey (info, piv-reset)
-  bridge/   99p-bridge: Chrome native messaging host <-> app socket (named pipe
+  bridge/   99p-bridge: browser native messaging host <-> app socket (named pipe
             on Windows)
 macos/      the menu bar app (Swift package); BridgeServer/ is the app-side
             socket server for the browser bridge
 windows/    the tray app (C# WPF over the C ABI); VaultKit/ wraps the C ABI and
             serves the browser bridge's named pipe
-extension/  Chrome MV3 extension, vanilla JS, no npm dependencies (vendors Proton's field detection)
+extension/  Shared Chromium and Firefox MV3 extension code, vanilla JS, no npm dependencies
 docs/       SPEC.md: format, crypto, protocol and threat model
 scripts/    checks (run locally and in CI)
 ```

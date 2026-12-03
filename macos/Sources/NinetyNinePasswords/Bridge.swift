@@ -13,7 +13,7 @@ final class BridgeHandler: BridgeDelegate {
     private var locked = true
     let server = BridgeServer()
 
-    var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.10" }
+    var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.11" }
 
     var isLocked: Bool {
         lock.lock()
@@ -29,14 +29,15 @@ final class BridgeHandler: BridgeDelegate {
 
     func start() {
         let ids = [builtInExtensionID] + (UserDefaults.standard.stringArray(forKey: "extensionIDs") ?? [])
-        server.allowedExtensionIDs = Set(ids)
+        server.allowedExtensionIDs = Set(ids + [NativeHostManifest.firefoxExtensionID])
         server.delegate = self
         do {
             try server.start()
-            // Only point Chrome at the bridge when it is really in our bundle
+            // Only point browsers at the bridge when it is really in our bundle
             // (not when running from `swift run`).
             if FileManager.default.isExecutableFile(atPath: NativeHostManifest.bundledBridgePath) {
                 try NativeHostManifest.install(extensionIDs: ids)
+                try NativeHostManifest.installFirefox()
             }
         } catch {
             NSLog("99passwords: browser bridge not started: \(error)")

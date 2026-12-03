@@ -97,20 +97,24 @@ sealed class BridgeHandler : IBridgeDelegate
     readonly BridgeServer server = new();
     static Dispatcher Main => Application.Current.Dispatcher;
 
-    public string AppVersion => typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.1.10";
+    public string AppVersion => typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.1.11";
     public bool IsLocked => locked;
     public void SetLocked(bool v) => locked = v;
 
     public void Start()
     {
         var ids = new[] { App.BuiltInExtensionId }.Concat(Prefs.Current.ExtensionIds).ToArray();
-        server.AllowedExtensionIds = ids.ToHashSet();
+        server.AllowedExtensionIds = ids.Append(NativeHost.FirefoxExtensionId).ToHashSet();
         server.Delegate = this;
         try
         {
             server.Start();
             // Only point the browsers at the bridge when it is installed next to us.
-            if (File.Exists(NativeHost.BundledBridgePath)) NativeHost.Install(ids);
+            if (File.Exists(NativeHost.BundledBridgePath))
+            {
+                NativeHost.Install(ids);
+                NativeHost.InstallFirefox();
+            }
         }
         catch (Exception e)
         {

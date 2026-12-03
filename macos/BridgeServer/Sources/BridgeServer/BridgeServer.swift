@@ -103,17 +103,26 @@ public final class BridgeServer {
 
     private func serve(_ conn: BridgeConnection) {
         defer { conn.close() }
+        guard let hello = conn.receive(), (hello["v"] as? Int) == 1,
+              (hello["type"] as? String) == "bridge_hello" else { return }
+        let origin = hello["caller_origin"] as? String
+        let firefoxID = hello["caller_extension_id"] as? String
+        if !allowedExtensionIDs.isEmpty {
+            if let origin, hello["caller_extension_id"] == nil {
+                guard allowedExtensionIDs.contains(where: {
+                    $0 != NativeHostManifest.firefoxExtensionID && "chrome-extension://\($0)/" == origin
+                }) else { return }
+            } else if hello["caller_origin"] == nil, let firefoxID, firefoxID == NativeHostManifest.firefoxExtensionID {
+                guard allowedExtensionIDs.contains(firefoxID) else { return }
+            } else {
+                return
+            }
+        }
+        conn.callerOrigin = origin
+
         while let msg = conn.receive() {
             guard (msg["v"] as? Int) == 1, let type = msg["type"] as? String else { return }
             switch type {
-            case "bridge_hello":
-                conn.callerOrigin = msg["caller_origin"] as? String
-                if !allowedExtensionIDs.isEmpty {
-                    let id = conn.callerOrigin?
-                        .replacingOccurrences(of: "chrome-extension://", with: "")
-                        .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                    guard let id, allowedExtensionIDs.contains(id) else { return }
-                }
             case "hello":
                 conn.send(["v": 1, "type": "hello",
                            "app_version": delegate?.appVersion ?? "0",

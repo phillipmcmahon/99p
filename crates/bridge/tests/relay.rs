@@ -93,6 +93,7 @@ fn reports_app_unavailable() {
     #[cfg(windows)]
     let missing = r"\\.\pipe\p99b-test-nonexistent";
     let out = Command::new(env!("CARGO_BIN_EXE_99p-bridge"))
+        .arg(EXT)
         .env("P99_BRIDGE_SOCK", missing)
         .stdin(Stdio::null())
         .output()

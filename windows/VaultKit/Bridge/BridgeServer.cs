@@ -83,20 +83,31 @@ public sealed class BridgeServer
     void Serve(BridgeConnection conn)
     {
         using var _ = conn;
+        if (conn.Receive() is not { } hello || Msg.Int(hello, "v") != 1 ||
+            Msg.Str(hello, "type") != "bridge_hello") return;
+        var origin = Msg.Str(hello, "caller_origin");
+        var firefoxId = Msg.Str(hello, "caller_extension_id");
+        if (AllowedExtensionIds.Count > 0)
+        {
+            if (origin != null && hello["caller_extension_id"] == null)
+            {
+                if (!AllowedExtensionIds.Any(id => id != NativeHost.FirefoxExtensionId &&
+                    origin == $"chrome-extension://{id}/")) return;
+            }
+            else if (hello["caller_origin"] == null && firefoxId == NativeHost.FirefoxExtensionId)
+            {
+                if (!AllowedExtensionIds.Contains(firefoxId)) return;
+            }
+            else return;
+        }
+        conn.CallerOrigin = origin;
+
         while (conn.Receive() is { } msg)
         {
             if (Msg.Int(msg, "v") != 1 || Msg.Str(msg, "type") is not { } type) return;
             var d = Delegate;
             switch (type)
             {
-                case "bridge_hello":
-                    conn.CallerOrigin = Msg.Str(msg, "caller_origin");
-                    if (AllowedExtensionIds.Count > 0)
-                    {
-                        var id = conn.CallerOrigin?.Replace("chrome-extension://", "").Trim('/');
-                        if (id == null || !AllowedExtensionIds.Contains(id)) return;
-                    }
-                    break;
                 case "hello":
                     conn.Send(new JsonObject
                     {

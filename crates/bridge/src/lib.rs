@@ -84,18 +84,37 @@ pub fn caller_origin(arg: &str) -> Option<&str> {
     (id.len() == 32 && id.bytes().all(|c| (b'a'..=b'p').contains(&c))).then_some(arg)
 }
 
-/// First message the bridge sends to the app on every connection.
-pub fn bridge_hello(caller: Option<&str>) -> String {
-    match caller {
-        Some(c) => format!(
-            r#"{{"v":1,"type":"bridge_hello","bridge_version":"{}","caller_origin":"{c}"}}"#,
-            env!("CARGO_PKG_VERSION")
-        ),
-        None => format!(
-            r#"{{"v":1,"type":"bridge_hello","bridge_version":"{}"}}"#,
-            env!("CARGO_PKG_VERSION")
-        ),
+const FIREFOX_EXTENSION_ID: &str = "99passwords@phillipmcmahon.github.io";
+
+pub struct NativeCaller<'a> {
+    chromium_origin: Option<&'a str>,
+}
+
+/// Firefox starts the host with the absolute manifest path and the add-on ID.
+/// Chromium passes its origin first and may pass a window handle on Windows.
+pub fn native_caller<'a>(
+    first: &'a std::ffi::OsStr, second: Option<&std::ffi::OsStr>,
+) -> Option<NativeCaller<'a>> {
+    if let Some(origin) = first.to_str().and_then(caller_origin) {
+        return Some(NativeCaller { chromium_origin: Some(origin) });
     }
+    let manifest = std::path::Path::new(first);
+    (manifest.is_absolute()
+        && manifest.file_name() == Some(std::ffi::OsStr::new("app.99passwords.bridge.json"))
+        && second == Some(std::ffi::OsStr::new(FIREFOX_EXTENSION_ID)))
+        .then_some(NativeCaller { chromium_origin: None })
+}
+
+/// First message the bridge sends to the app on every connection.
+pub fn bridge_hello(caller: NativeCaller<'_>) -> String {
+    let (field, value) = match caller.chromium_origin {
+        Some(origin) => ("caller_origin", origin),
+        None => ("caller_extension_id", FIREFOX_EXTENSION_ID),
+    };
+    format!(
+        r#"{{"v":1,"type":"bridge_hello","bridge_version":"{}","{field}":"{value}"}}"#,
+        env!("CARGO_PKG_VERSION")
+    )
 }
 
 /// Error message sent to the extension when the app cannot be reached.
@@ -165,8 +184,22 @@ mod tests {
         assert_eq!(caller_origin("chrome-extension://abc/"), None);
         assert_eq!(caller_origin("chrome-extension://abcdefghijklmnopabcdefghijklmnoz/"), None);
         assert_eq!(caller_origin("chrome-extension://abcdefghijklmnopabcdefghijklmnop\"/"), None);
-        assert!(bridge_hello(Some(good)).contains(good));
-        assert!(!bridge_hello(None).contains("caller_origin"));
+        let caller = native_caller(good.as_ref(), Some("--parent-window=0".as_ref())).unwrap();
+        assert!(bridge_hello(caller).contains(&format!(r#""caller_origin":"{good}""#)));
+    }
+
+    #[test]
+    fn firefox_caller_requires_manifest_and_exact_extension_id() {
+        #[cfg(unix)]
+        let manifest = "/tmp/Mozilla/NativeMessagingHosts/app.99passwords.bridge.json";
+        #[cfg(windows)]
+        let manifest = r"C:\Users\Test\app.99passwords.bridge.json";
+        let id = FIREFOX_EXTENSION_ID;
+        let caller = native_caller(manifest.as_ref(), Some(id.as_ref())).unwrap();
+        assert!(bridge_hello(caller).contains(&format!(r#""caller_extension_id":"{id}""#)));
+        assert!(native_caller(manifest.as_ref(), None).is_none());
+        assert!(native_caller(manifest.as_ref(), Some("other@example.com".as_ref())).is_none());
+        assert!(native_caller("app.99passwords.bridge.json".as_ref(), Some(id.as_ref())).is_none());
     }
 
     #[test]

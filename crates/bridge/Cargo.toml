@@ -1,6 +1,6 @@
 [package]
 name = "p99-bridge"
-description = "Chrome native messaging host relaying to the 99passwords menu bar app"
+description = "Browser native messaging host relaying to the 99passwords desktop app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -1,4 +1,4 @@
-//! `99p-bridge`: Chrome starts this as the native messaging host
+//! `99p-bridge`: The browser starts this as the native messaging host
 //! `app.99passwords.bridge`. It connects to the app's socket (a named pipe on
 //! Windows), launching the app if needed, and relays frames both ways. See
 //! SPEC §12.
@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
-use p99_bridge::{Endian, bridge_hello, caller_origin, error_msg, peer, relay, write_frame};
+use p99_bridge::{Endian, bridge_hello, error_msg, native_caller, peer, relay, write_frame};
 
 #[cfg(unix)]
 type Conn = std::os::unix::net::UnixStream;
@@ -92,8 +92,12 @@ fn fail(code: &str, why: impl std::fmt::Display) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let arg = std::env::args().nth(1).unwrap_or_default();
-    let caller = caller_origin(&arg);
+    let mut args = std::env::args_os().skip(1);
+    let first = args.next().unwrap_or_default();
+    let second = args.next();
+    let Some(caller) = native_caller(&first, second.as_deref()) else {
+        return fail("app_untrusted", "unrecognised extension invocation");
+    };
 
     let sock = match connect() {
         Ok(s) => s,
@@ -110,25 +114,25 @@ fn main() -> ExitCode {
         return fail("app_unavailable", e);
     }
 
-    // App -> Chrome. When the app hangs up, we are done.
+    // App -> browser. When the app hangs up, we are done.
     let mut from_app = sock;
     std::thread::spawn(move || {
         let mut out = io::stdout().lock();
         let r = relay(&mut from_app, Endian::Little, &mut out, Endian::Native);
         if let Err(e) = r {
-            eprintln!("99p-bridge: app->chrome: {e}");
+            eprintln!("99p-bridge: app->browser: {e}");
         }
         let _ = out.flush();
         std::process::exit(0);
     });
 
-    // Chrome -> app. Chrome closes stdin when the port disconnects.
+    // Browser -> app. The browser closes stdin when the port disconnects.
     let r = relay(&mut io::stdin().lock(), Endian::Native, &mut to_app, Endian::Little);
     let _ = to_app.shutdown(std::net::Shutdown::Both);
     match r {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("99p-bridge: chrome->app: {e}");
+            eprintln!("99p-bridge: browser->app: {e}");
             ExitCode::FAILURE
         }
     }

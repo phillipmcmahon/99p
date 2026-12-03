@@ -9,7 +9,8 @@
 (() => {
   if (window.top !== window || globalThis.__p99Content) return;
   globalThis.__p99Content = true;
-  const send = msg => chrome.runtime.sendMessage(msg).catch(() => null);
+  const runtime = globalThis.browser?.runtime ?? chrome.runtime;
+  const send = msg => runtime.sendMessage(msg).catch(() => null);
   const ask = (entryId, mode) => {
     const msg = { type: "p99_fill" };
     if (field) {

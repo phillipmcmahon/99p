@@ -203,7 +203,7 @@ static void BridgeEndToEnd()
     const string ext = "bjppeeoihhidakjbpmbpmhcddcebiieg";
     var name = $"p99-test-{Environment.ProcessId}";
     var app = new FakeApp();
-    var server = new BridgeServer(name) { AllowedExtensionIds = { ext }, Delegate = app };
+    var server = new BridgeServer(name) { AllowedExtensionIds = { ext, NativeHost.FirefoxExtensionId }, Delegate = app };
     server.Start();
     Assert(ThrowsAny(() => new BridgeServer(name).Start()), "a second server cannot take the name");
 
@@ -251,6 +251,21 @@ static void BridgeEndToEnd()
         conn.Send(Obj("""{"v":1,"type":"bridge_hello","caller_origin":"chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"}"""));
         conn.Send(Obj("""{"v":1,"type":"hello"}"""));
         Assert(conn.Receive() == null, "foreign extension dropped");
+    }
+    using (var c = new NamedPipeClientStream(".", name, PipeDirection.InOut))
+    {
+        c.Connect(2000);
+        var conn = new BridgeConnection(c);
+        conn.Send(Obj($$"""{"v":1,"type":"bridge_hello","caller_extension_id":"{{NativeHost.FirefoxExtensionId}}"}"""));
+        conn.Send(Obj("""{"v":1,"type":"hello"}"""));
+        Assert(conn.Receive()?["type"]?.GetValue<string>() == "hello", "Firefox caller allowed");
+    }
+    using (var c = new NamedPipeClientStream(".", name, PipeDirection.InOut))
+    {
+        c.Connect(2000);
+        var conn = new BridgeConnection(c);
+        conn.Send(Obj("""{"v":1,"type":"hello"}"""));
+        Assert(conn.Receive() == null, "missing bridge hello rejected");
     }
     // The real Rust bridge, as Chrome runs it: native-endian frames on stdio.
     var bridge = FindBridge();
@@ -305,6 +320,15 @@ static void NativeHostInstall()
         Assert(File.ReadAllText(path) == NativeHost.Json(@"C:\99p\99p-bridge.exe", new[] { "aaa" }), "manifest written");
         using var key = Registry.CurrentUser.OpenSubKey($@"{root}\{NativeHost.HostName}");
         Assert(key?.GetValue(null) as string == path, "registry points at the manifest");
+
+        var firefoxRoot = root + @"\Firefox";
+        var firefox = NativeHost.InstallFirefox(@"C:\99p\99p-bridge.exe", dir, firefoxRoot);
+        var f = Obj(File.ReadAllText(firefox));
+        Assert(f["allowed_origins"] == null, "Firefox manifest omits Chromium origins");
+        Assert(f["allowed_extensions"]!.AsArray().Single()!.GetValue<string>() == NativeHost.FirefoxExtensionId,
+            "Firefox manifest allows only the built-in add-on");
+        using var firefoxKey = Registry.CurrentUser.OpenSubKey($@"{firefoxRoot}\{NativeHost.HostName}");
+        Assert(firefoxKey?.GetValue(null) as string == firefox, "Firefox registry points at its own manifest");
     }
     finally
     {

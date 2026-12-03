@@ -54,6 +54,7 @@ the screens, saves each as a PNG and quits.
 | PCSC.framework | WinSCard (`winscard.dll`), same `p99-pcsc` API |
 | Unix socket `~/Library/Application Support/99Passwords/bridge.sock`, peer uid check | Named pipe `\\.\pipe\99passwords-bridge-<user>`: the pipe's ACL admits only the current user, the app checks the client's user SID, and the bridge checks the server's (SPEC §12.1) |
 | Native host manifest in `~/Library/Application Support/Google/Chrome/NativeMessagingHosts` | `%LOCALAPPDATA%\99Passwords\app.99passwords.bridge.json`, registered under `HKCU\Software\Google\Chrome\NativeMessagingHosts` and `HKCU\Software\Microsoft\Edge\NativeMessagingHosts`. The app rewrites both at launch |
+| Firefox native host manifest in `~/Library/Application Support/Mozilla/NativeMessagingHosts` | Firefox native host manifest in `%LOCALAPPDATA%\99Passwords\firefox\app.99passwords.bridge.json`, registered under `HKCU\Software\Mozilla\NativeMessagingHosts` at launch |
 | `open -b app.99passwords` from the bridge | The bridge starts `99passwords.exe --background` from its own folder |
 | Locks on sleep, screen lock, session switch | Locks on suspend, workstation lock and remote/console disconnect |
 | Clipboard cleared after 30 s | Same, and copied secrets are marked to stay out of clipboard history and cloud clipboard |
@@ -70,6 +71,9 @@ Run anyway).
   from the same checkout. Refresh open login pages. In **Website**, save
   the exact hostname for port 443 or the full HTTPS origin for another
   port. Add aliases separately. See the [extension guide](../extension/README.md).
+- Firefox 153 or later: launch the tray app to register the Firefox native
+  host. Load the release XPI using the
+  [Firefox instructions](../extension/README.md#firefox).
 - If the vault changed on the YubiKey after you unlocked it, the app
   rejects the write. Lock and unlock the key before retrying.
 - New vaults use Argon2id. Existing vaults keep their original derivation.

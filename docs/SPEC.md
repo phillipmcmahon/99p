@@ -629,8 +629,8 @@ CustomText and WebsiteOrigin are not secret and appear in
 ### 12.1 Topology
 
 ```
-Chrome MV3 extension --native messaging--> 99p-bridge --Unix socket--> menu bar app
-   (service worker)      (stdin/stdout)    (.app/Contents/MacOS/)         (owns the session)
+MV3 extension --native messaging--> 99p-bridge --Unix socket--> menu bar app
+ (background)      (stdin/stdout)   (.app/Contents/MacOS/)       (owns the session)
 ```
 
 - Native host name `app.99passwords.bridge`. Manifest at
@@ -638,6 +638,13 @@ Chrome MV3 extension --native messaging--> 99p-bridge --Unix socket--> menu bar 
   with `path` pointing into the app bundle and `allowed_origins` set to the
   extension id. It contains no secrets, and the app rewrites it at launch if
   the bundle moved.
+- Firefox uses a separate manifest at
+  `~/Library/Application Support/Mozilla/NativeMessagingHosts/app.99passwords.bridge.json`.
+  On Windows it uses `HKCU\Software\Mozilla\NativeMessagingHosts\app.99passwords.bridge`
+  and a manifest in the `firefox` subdirectory of the app's data directory.
+  The manifest names the same native binary and allows only the Firefox
+  add-on ID in `allowed_extensions`. Firefox passes the host manifest path
+  and add-on ID to the binary. Chromium supplies its extension origin instead.
 - Socket: `~/Library/Application Support/99Passwords/bridge.sock`; directory
   0700, socket 0600. The app checks the peer with `LOCAL_PEERCRED` (same uid)
   and `LOCAL_PEERPID` plus `SecCodeCheckValidity` against the bridge's
@@ -669,24 +676,30 @@ Chrome MV3 extension --native messaging--> 99p-bridge --Unix socket--> menu bar 
 ### 12.2 Messages (`"v": 1` on every message)
 
 Bridge to app, first message on every connection:
-- `{"type":"bridge_hello","bridge_version":"…","caller_origin":"chrome-extension://<id>/"}`.
-  The app drops the connection if the id is not one it allows.
+- `{"type":"bridge_hello","bridge_version":"…","caller_origin":"chrome-extension://<id>/"}`
+  for Chromium, or
+  `{"type":"bridge_hello","bridge_version":"…","caller_extension_id":"99passwords@phillipmcmahon.github.io"}`
+  for Firefox. The app checks its allowlist before handling browser requests.
+
+Firefox uses an MV3 background page and requires version 153 or later for
+browser-supplied document IDs. It uses the same document and form checks as
+Chromium. Only Chromium supplies the optional favicon from its browser cache.
 
 Extension to app:
 - `{"type":"cancel","req_id":"r1"}` when the extension gives up (3 min timeout).
-- `{"type":"hello","ext_version":"1.0.3"}` → `{"type":"hello","app_version":"…","locked":true}`
+- `{"type":"hello","ext_version":"1.0.4"}` → `{"type":"hello","app_version":"…","locked":true}`
 - `{"type":"open","req_id":"o1"}` opens the desktop panel and replies
   `{"type":"opened","req_id":"o1"}` once it is shown. The extension sends
   this from the explicit **Open 99passwords** menu action in a top-frame
   HTTPS document. It carries no site or credential data.
 - `{"type":"fill_request","req_id":"r1","mode":"login"|"username"|"signup"|"totp"|"identity","host":"github.com","origin":"https://github.com","username":"optional","favicon_png":"base64, optional"}`
-  - The service worker derives the destination from Chrome's content-script
+  - The browser background derives the destination from the content-script
     sender URL and document ID, or the tab URL for toolbar and shortcut
     requests. The app validates and displays the canonical HTTPS origin
     and matches the saved website as defined in §6.6. Identity fills remain
     limited to the default HTTPS port.
   - `username` fills a username-only sign-in step. The app replies with
-    just the username and Chrome requests a new fill after the page
+    just the username and the browser requests a new fill after the page
     advances to the password step.
   - App reply: `{"type":"fill","req_id":"r1","host":"github.com","origin":"https://github.com","username":"…","password":"…","totp":"123456"}`,
     `{"type":"cancel","req_id":"r1"}` or `{"type":"error","req_id":"r1","code":"locked"}`.

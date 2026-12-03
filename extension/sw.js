@@ -1,7 +1,9 @@
-// Service worker: the only part of the extension that talks to the app.
+// Browser background: the only part of the extension that talks to the app.
 // Host and origin always come from the browser (tab.url), never from the page.
 "use strict";
-importScripts("lib.js");
+if (typeof importScripts === "function") importScripts("lib.js");
+const firefox = globalThis.browser?.runtime.getURL("").startsWith("moz-extension://");
+const api = firefox ? browser : chrome;
 
 const HOST_NAME = "app.99passwords.bridge";
 const TIMEOUT_MS = 3 * 60 * 1000; // the user may need to unlock and touch the key
@@ -21,7 +23,7 @@ function settle(reqId, reply) {
 
 function getPort() {
   if (port) return port;
-  port = chrome.runtime.connectNative(HOST_NAME);
+  port = api.runtime.connectNative(HOST_NAME);
   port.onMessage.addListener(msg => {
     if (msg && msg.type === "fill_preview") { const f = previews.get(msg.req_id); if (f) f(msg); }
     else if (msg && typeof msg.req_id === "string") settle(msg.req_id, msg);
@@ -31,14 +33,14 @@ function getPort() {
       }
     }
   });
-  port.onDisconnect.addListener(() => {
-    const err = chrome.runtime.lastError;
-    // Chrome's reason (host not found, forbidden, crashed) is only visible here.
+  port.onDisconnect.addListener(disconnected => {
+    const err = firefox ? disconnected?.error : api.runtime.lastError;
+    // The browser reports native host launch and connection errors here.
     if (err) console.warn("99passwords: native host:", err.message);
     port = null;
     for (const id of [...pending.keys()]) settle(id, { v: 1, type: "error", code: "disconnected", detail: err && err.message });
   });
-  port.postMessage({ v: 1, type: "hello", ext_version: chrome.runtime.getManifest().version });
+  port.postMessage({ v: 1, type: "hello", ext_version: api.runtime.getManifest().version });
   return port;
 }
 
@@ -61,8 +63,9 @@ async function openApp() {
 }
 
 async function favicon(pageUrl) {
+  if (firefox) return null;
   try {
-    const u = new URL(chrome.runtime.getURL("/_favicon/"));
+    const u = new URL(api.runtime.getURL("/_favicon/"));
     u.searchParams.set("pageUrl", pageUrl);
     u.searchParams.set("size", "32");
     const img = await createImageBitmap(await (await fetch(u)).blob());
@@ -76,18 +79,25 @@ async function favicon(pageUrl) {
 }
 
 async function probeDocument(tabId, documentId, reqId, origin, force, selected) {
-  const target = documentId ? { tabId, documentIds: [documentId] } : { tabId, frameIds: [0] };
-  const [installed] = await chrome.scripting.executeScript({ target, files: ["vendor/autofill.js", "lib.js", "page.js"] });
-  if (!installed || installed.frameId !== 0 || !installed.documentId) return null;
-  const bound = { tabId, documentIds: [installed.documentId] };
-  const [probed] = await chrome.scripting.executeScript({
-    target: bound, func: (id, o, f, s) => __p99.probe(id, o, f, s), args: [reqId, origin, force || null, selected],
+  let target = documentId ? { tabId, documentIds: [documentId] } : { tabId, frameIds: [0] };
+  // Firefox runs manifest scripts and injected functions in the same isolated
+  // world. Its manifest already loads the helpers on HTTPS pages.
+  if (!firefox) {
+    const [installed] = await api.scripting.executeScript({ target, files: ["vendor/autofill.js", "lib.js", "page.js"] });
+    if (!installed || installed.frameId !== 0 || !installed.documentId ||
+        (documentId && installed.documentId !== documentId)) return null;
+    target = { tabId, documentIds: [installed.documentId] };
+  }
+  const [probed] = await api.scripting.executeScript({
+    target, func: (id, o, f, s) => globalThis.__p99?.probe(id, o, f, s), args: [reqId, origin, force || null, selected],
   });
-  return probed?.result ? { bound, probe: probed.result } : null;
+  if (!probed?.result || probed.frameId !== 0 || !probed.documentId ||
+      (target.documentIds && probed.documentId !== target.documentIds[0])) return null;
+  return { bound: { tabId, documentIds: [probed.documentId] }, probe: probed.result };
 }
 
 async function fillDocument(target, reqId, origin, credentials, final) {
-  const [filled] = await chrome.scripting.executeScript({
+  const [filled] = await api.scripting.executeScript({
     target, func: (id, o, c, f) => __p99.fill(id, o, c, f), args: [reqId, origin, credentials, final],
   });
   return filled?.result === true;
@@ -146,7 +156,7 @@ async function startFill(tab, entryId, force, documentId, senderUrl, selection) 
     if (probe) probe.password = null;
     if (reply) reply.password = reply.totp = reply.username = reply.identity = null;
     previews.delete(reqId);
-    if (target) await chrome.scripting.executeScript({
+    if (target) await api.scripting.executeScript({
       target, func: id => __p99.cancel(id), args: [reqId],
     }).catch(() => {});
     busy.delete(tab.id);
@@ -161,7 +171,7 @@ let dotIcon = null;
 async function makeDotIcon() {
   const out = {};
   for (const size of [16, 32]) {
-    const img = await createImageBitmap(await (await fetch(chrome.runtime.getURL(DEFAULT_ICON[size]))).blob());
+    const img = await createImageBitmap(await (await fetch(api.runtime.getURL(DEFAULT_ICON[size]))).blob());
     const c = new OffscreenCanvas(size, size);
     const g = c.getContext("2d");
     g.drawImage(img, 0, 0, size, size);
@@ -193,22 +203,22 @@ async function setDot(tabId, on) {
   try {
     if (on) {
       dotIcon = dotIcon || await makeDotIcon();
-      await chrome.action.setIcon({ tabId, imageData: dotIcon });
+      await api.action.setIcon({ tabId, imageData: dotIcon });
     } else {
-      await chrome.action.setIcon({ tabId, path: DEFAULT_ICON });
+      await api.action.setIcon({ tabId, path: DEFAULT_ICON });
     }
   } catch { /* tab closed */ }
 }
 
 async function checkTab(tabId, fresh = false, senderOrigin) {
   let tab;
-  try { tab = await chrome.tabs.get(tabId); } catch { return { match: false, locked: false }; }
+  try { tab = await api.tabs.get(tabId); } catch { return { match: false, locked: false }; }
   const site = P99.siteFromUrl(tab.url);
   if (senderOrigin && site?.origin !== senderOrigin) return { match: false, locked: false };
   if (!site) { setDot(tabId, false); return { match: false, locked: false }; }
   const r = await hasMatch(site, fresh);
   // Only paint if the tab is still on that site.
-  const now = await chrome.tabs.get(tabId).catch(() => null);
+  const now = await api.tabs.get(tabId).catch(() => null);
   const still = now && P99.siteFromUrl(now.url);
   if (still && still.origin === site.origin) {
     setDot(tabId, r.match);
@@ -217,23 +227,28 @@ async function checkTab(tabId, fresh = false, senderOrigin) {
   return { match: false, locked: false };
 }
 
-chrome.tabs.onActivated.addListener(({ tabId }) => { checkTab(tabId); });
-chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+api.tabs.onActivated.addListener(({ tabId }) => { checkTab(tabId); });
+api.tabs.onUpdated.addListener((tabId, info, tab) => {
   if (info.url) setDot(tabId, false);
   if (info.status === "complete" && tab.active) checkTab(tabId);
 });
-// Coming back to Chrome (e.g. after unlocking in the menu bar): look again.
-chrome.windows.onFocusChanged.addListener(async winId => {
-  if (winId === chrome.windows.WINDOW_ID_NONE) return;
-  const [tab] = await chrome.tabs.query({ active: true, windowId: winId });
+// Coming back to the browser (e.g. after unlocking in the menu bar): look again.
+api.windows.onFocusChanged.addListener(async winId => {
+  if (winId === api.windows.WINDOW_ID_NONE) return;
+  const [tab] = await api.tabs.query({ active: true, windowId: winId });
   if (tab) checkTab(tab.id, true);
 });
 
-chrome.action.onClicked.addListener(tab => { startFill(tab); });
-chrome.commands.onCommand.addListener((cmd, tab) => { if (cmd === "fill") startFill(tab); });
-// From content.js in the top frame: the host always comes from sender.tab.url.
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0 || !msg) return;
+api.action.onClicked.addListener(tab => { startFill(tab); });
+api.commands.onCommand.addListener(async (cmd, tab) => {
+  if (cmd !== "fill") return;
+  if (tab) return startFill(tab);
+  const [activeTab] = await api.tabs.query({ active: true, currentWindow: true });
+  return startFill(activeTab);
+});
+// From content.js in the top frame: the host always comes from the browser sender URL.
+api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (sender.id !== api.runtime.id || !sender.tab || sender.frameId !== 0 || !msg) return;
   if (msg.type === "p99_fill") {
     if (!sender.documentId || !sender.url) return;
     const selection = typeof msg.selection === "string" && /^[0-9a-f-]{36}$/.test(msg.selection) ? msg.selection : undefined;

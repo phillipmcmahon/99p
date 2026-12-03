@@ -1,4 +1,4 @@
-# 99passwords Chrome extension
+# 99passwords browser extension
 
 Vanilla JS, no npm dependencies, no popup. All UI is the menu bar app's panel.
 Field detection is Proton Pass's engine, vendored as one file in
@@ -48,3 +48,28 @@ See the [v0.1.5 release notes](../docs/releases/v0.1.5.md).
 Tests: `node --test extension/test/*.test.js`. Detection on sample pages in
 Chromium: `node extension/e2e/detect.js`. End-to-end in Chromium, with the
 real bridge and a fake app: `cargo build -p p99-bridge && node extension/e2e/run.js`.
+
+## Firefox
+
+Firefox 153 or later uses the same HTTPS and document-bound autofill as
+Chromium. Install and launch the matching 99passwords desktop app first
+so it can register the Firefox native host. The add-on exchanges site and
+login information with the local desktop app over native messaging.
+
+1. Download `99passwords-firefox-<version>-unsigned.xpi` from the release.
+2. In Firefox, open `about:debugging#/runtime/this-firefox`, click
+   **Load Temporary Add-on**, and select the XPI.
+3. Unlock your vault and refresh open sign-in pages. Firefox removes the
+   temporary add-on on restart.
+
+For a permanent installation, use a Mozilla-signed XPI. Open `about:addons`
+in Firefox, select **Extensions**, then use the gear menu's **Install Add-on
+From File…**. To sign for distribution through GitHub Releases, submit
+the add-on for self-distribution through Mozilla's developer hub and publish
+the signed XPI it returns. Keep the add-on ID unchanged so it matches the
+desktop app's native host registration.
+[Mozilla signing and distribution guide](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/)
+
+To build the add-on from source, run `node scripts/build-firefox.js` from the
+repo root. Load `build/extension-firefox/manifest.json` as a temporary
+add-on and run the desktop app built from the same checkout.

@@ -147,6 +147,14 @@ final class Client {
         XCTAssertEqual(m["name"] as? String, "app.99passwords.bridge")
         XCTAssertEqual(m["type"] as? String, "stdio")
         XCTAssertEqual(m["allowed_origins"] as? [String], ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"])
+        let firefox = try NativeHostManifest.installFirefox(
+            bridgePath: "/Applications/99passwords.app/Contents/MacOS/99p-bridge",
+            directory: dir.appendingPathComponent("firefox"))
+        XCTAssertEqual(firefox.lastPathComponent, url.lastPathComponent)
+        let f = try JSONSerialization.jsonObject(with: Data(contentsOf: firefox)) as! [String: Any]
+        XCTAssertEqual(f["allowed_extensions"] as? [String], [NativeHostManifest.firefoxExtensionID])
+        XCTAssertEqual(f["path"] as? String, m["path"] as? String)
+        XCTAssertNil(f["allowed_origins"])
         try? FileManager.default.removeItem(at: dir)
     }
 
@@ -212,6 +220,27 @@ final class Client {
         try c.send(["v": 1, "type": "fill_request", "req_id": "r2", "mode": "login",
                     "host": "github.com", "origin": "https://evil.net"])
         XCTAssertEqual(try c.receive()["code"] as? String, "bad_request")
+    }
+
+    @Test func testFirefoxHandshake() throws {
+        let path = "/tmp/p99b-\(getpid())-fx/bridge.sock"
+        let server = BridgeServer(path: path)
+        server.allowedExtensionIDs = [NativeHostManifest.firefoxExtensionID]
+        try server.start()
+        defer { server.stop() }
+
+        let allowed = try Client(path: path)
+        try allowed.send(["v": 1, "type": "bridge_hello", "caller_extension_id": NativeHostManifest.firefoxExtensionID])
+        try allowed.send(["v": 1, "type": "hello"])
+        XCTAssertEqual(try allowed.receive()["type"] as? String, "hello")
+
+        let missingHello = try Client(path: path)
+        try missingHello.send(["v": 1, "type": "hello"])
+        XCTAssertThrowsError(try missingHello.receive())
+
+        let foreign = try Client(path: path)
+        try foreign.send(["v": 1, "type": "bridge_hello", "caller_extension_id": "other@example.com"])
+        XCTAssertThrowsError(try foreign.receive())
     }
 
     @Test func testUnknownExtensionIsDropped() throws {
