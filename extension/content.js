@@ -55,17 +55,23 @@
     }
   }, true);
 
-  const LOGO = `<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-    <circle cx="10" cy="10" r="8.2" fill="#fff" stroke="#f8be00" stroke-width="3.2"/>
-    <g transform="rotate(-35 10 10)">
-      <rect x="8.7" y="11.6" width="2.6" height="3" rx=".5" fill="#4a5778"/>
-      <rect x="7.4" y="4.9" width="5.2" height="7.6" rx="1.7" fill="#0f1d4b"/>
-      <circle cx="10" cy="9.6" r="1.25" fill="#f8be00"/>
-      <circle cx="8.9" cy="6.6" r=".7" fill="#d8dce6"/>
-    </g></svg>`;
-  const PADLOCK = `<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-    <path d="M3.6 5.4V3.9a2.4 2.4 0 0 1 4.8 0v1.5" fill="none" stroke="#0f1d4b" stroke-width="1.4"/>
-    <rect x="2.2" y="5.2" width="7.6" height="5.6" rx="1.2" fill="#0f1d4b"/></svg>`;
+  function svgElement(name, attributes, ...children) {
+    const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+    element.append(...children);
+    return element;
+  }
+
+  const logo = svgElement("svg", { viewBox: "0 0 20 20", width: 18, height: 18, "aria-hidden": "true" },
+    svgElement("circle", { cx: 10, cy: 10, r: 8.2, fill: "#fff", stroke: "#f8be00", "stroke-width": 3.2 }),
+    svgElement("g", { transform: "rotate(-35 10 10)" },
+      svgElement("rect", { x: 8.7, y: 11.6, width: 2.6, height: 3, rx: .5, fill: "#4a5778" }),
+      svgElement("rect", { x: 7.4, y: 4.9, width: 5.2, height: 7.6, rx: 1.7, fill: "#0f1d4b" }),
+      svgElement("circle", { cx: 10, cy: 9.6, r: 1.25, fill: "#f8be00" }),
+      svgElement("circle", { cx: 8.9, cy: 6.6, r: .7, fill: "#d8dce6" })));
+  const padlock = svgElement("svg", { viewBox: "0 0 12 12", width: 12, height: 12, "aria-hidden": "true" },
+    svgElement("path", { d: "M3.6 5.4V3.9a2.4 2.4 0 0 1 4.8 0v1.5", fill: "none", stroke: "#0f1d4b", "stroke-width": 1.4 }),
+    svgElement("rect", { x: 2.2, y: 5.2, width: 7.6, height: 5.6, rx: 1.2, fill: "#0f1d4b" }));
 
   const host = document.createElement("div");
   host.style.cssText = "all:initial;position:absolute;left:0;top:0;width:0;height:0;z-index:2147483647";
@@ -106,11 +112,11 @@
     locked = on;
     btn.classList.toggle("locked", on);
     btn.dataset.tip = on ? "Unlock 99passwords" : "Fill with 99passwords";
-    btn.innerHTML = on ? PADLOCK + LOGO : LOGO;
+    btn.replaceChildren(...(on ? [padlock, logo] : [logo]));
     place();
   }
   btn.dataset.tip = "Fill with 99passwords";
-  btn.innerHTML = LOGO;
+  btn.append(logo);
   const menu = document.createElement("div");
   menu.className = "menu";
   root.append(style, btn, menu);
@@ -175,7 +181,7 @@
       text.append(b);
       if (isLogin(r)) {
         row.className = "row";
-        row.innerHTML = LOGO;
+        row.append(logo.cloneNode(true));
         const s = document.createElement("span");
         s.textContent = r.detail;
         text.append(s);
