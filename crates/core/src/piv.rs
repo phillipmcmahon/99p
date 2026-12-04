@@ -231,6 +231,16 @@ impl<C: SmartCard> Piv<C> {
         }
     }
 
+    /// Preflight key generation without interpreting a generic file error as an empty slot.
+    pub(crate) fn require_empty_vault_slot(&mut self) -> Result<()> {
+        let (v, sw) = self.transceive([0x00, 0xF7, 0x00, crate::container::VAULT_SLOT], &[])?;
+        match sw {
+            SW_REF_NOT_FOUND if v.is_empty() => Ok(()),
+            SW_OK => Err(Error::Invalid("slot 0x82 already holds a key")),
+            sw => Err(Error::Card { sw, context: "confirm vault slot is empty" }),
+        }
+    }
+
     /// Uncompressed public key in `slot`, if any.
     pub fn slot_pubkey(&mut self, slot: u8) -> Result<Option<Vec<u8>>> {
         let Some(md) = self.metadata(slot)? else {

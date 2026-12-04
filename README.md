@@ -4,7 +4,7 @@
   <a href="https://github.com/phillipmcmahon/99p/actions/workflows/ci.yml"><img src="https://github.com/phillipmcmahon/99p/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/phillipmcmahon/99p/releases/latest"><img src="https://img.shields.io/github/v/release/phillipmcmahon/99p" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/platform-macOS%2014%2B%20%7C%20Windows%2010%2B-lightgrey.svg" alt="Platform: macOS 14+, Windows 10+">
+  <img src="https://img.shields.io/badge/platform-macOS%2014%2B%20%7C%20Windows-lightgrey.svg" alt="Platform: macOS 14+ and supported Windows editions">
 </p>
 
 # 99passwords
@@ -15,8 +15,10 @@ A password manager for macOS and Windows whose vault lives **only on your
 YubiKey**. No cloud, no account, no vault file on your computer. To unlock it you type your master
 password and touch the key.
 
-[**v0.1.11 release notes**](docs/releases/v0.1.11.md) cover the Firefox
-preview on macOS and Windows.
+[**v1.0.6 release notes**](docs/releases/v1.0.6.md) cover safer browser autofill,
+YubiKey setup and restore safeguards, .NET 10 LTS on Windows and the shared
+desktop and browser version. The [v0.1.11 notes](docs/releases/v0.1.11.md)
+cover the initial Firefox release.
 The [v0.1.10 notes](docs/releases/v0.1.10.md) cover exact-port browser
 autofill, multi-Website import and export, password attempt limits and PIV reset.
 The [v0.1.9 notes](docs/releases/v0.1.9.md) cover the browser's
@@ -59,7 +61,7 @@ everything else it already does for you. So 99passwords puts the vault there.
 - A menu bar app for macOS and a tray app for Windows (x64 and ARM64) to
   browse, search, add and edit logins, cards, secure notes and identities,
   with one-time (TOTP) codes and a password generator.
-- Browser autofill for Chrome, Edge on Windows and Firefox (preview) on
+- Browser autofill for Chrome, Edge on Windows and Firefox on
   explicitly saved HTTPS sites.
 - Clone your vault to a second YubiKey, or export an encrypted backup file.
 - CSV/JSON import and export, to move in from another password manager or out.
@@ -125,21 +127,23 @@ The app appears in the menu bar. Plug in your YubiKey and follow the setup.
 used for certificates): it gets a new PIN and management key that only
 99passwords knows. Its other features, like OTP, FIDO2 and passkeys, keep
 working as before. If you already use PIV certificates on a key, use another
-one.
+one. New vaults and backup keys require YubiKey firmware 5.3 or later so
+setup can verify the vault slot is empty before changing PIV credentials.
 
 To have it start with your Mac, put `99passwords.app` in Applications and add
 it in System Settings → General → Login Items.
 
 ### 1b. The app on Windows
 
-You need Windows 10 or 11 (x64 or ARM64) and a YubiKey 5. Download
+You need a [Windows version supported by .NET 10](https://learn.microsoft.com/dotnet/core/install/windows)
+(x64 or ARM64) and a YubiKey 5. Download
 `99passwords-…-windows-x64.zip` or `…-windows-arm64.zip` from the
 [latest release](https://github.com/phillipmcmahon/99p/releases/latest), unzip
 it somewhere that stays put (for example `%LOCALAPPDATA%\Programs\99passwords`)
 and run `99passwords.exe`. It is not code-signed yet, so SmartScreen may warn
 the first time: click **More info**, then **Run anyway**. The app lives in the
 notification area (tray); click its icon to open the panel. Or build it from
-source with Rust, the Visual Studio C++ build tools and the .NET 8 SDK:
+source with Rust, the Visual Studio C++ build tools and the .NET 10 SDK:
 `windows\build.ps1`. Details in [`windows/README.md`](windows/README.md).
 
 To have it start with Windows, put a shortcut to `99passwords.exe` in
@@ -172,13 +176,13 @@ separately. After upgrading,
 reload the extension from the fork's `extension/` folder and refresh any
 open login pages.
 
-### 3. Firefox preview
+### 3. Firefox
 
 Install the matching desktop app and launch it once. In Firefox 153 or later,
-temporarily load the unsigned XPI from the
+install the Mozilla-signed XPI from the
 [release](https://github.com/phillipmcmahon/99p/releases/latest).
-See the [Firefox instructions](extension/README.md#firefox) for temporary
-installation, permanent installation with a Mozilla-signed XPI and source builds.
+See the [Firefox instructions](extension/README.md#firefox) for permanent
+installation and source builds.
 
 More details: [`macos/README.md`](macos/README.md) and
 [`windows/README.md`](windows/README.md) for the apps and
@@ -216,8 +220,10 @@ scripts\check.ps1; windows\build.ps1               # Windows only
 
 The GitHub Actions workflow defines checks for Linux, macOS and Windows,
 including an ARM64 cross-build. Forks need Actions enabled to run these
-jobs. The separate release workflow builds and publishes packages when a
-`v*` tag is pushed. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+jobs. The release workflow builds from a `v*` tag. From v1.0.6, it stages
+the desktop and Chromium packages in a draft until the Mozilla-signed
+Firefox XPI and its checksum can be added.
+See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Contributing and security
 

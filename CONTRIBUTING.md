@@ -50,5 +50,21 @@ macos/build-app.sh                                    # macOS, if you touched th
   Test data uses `example.com` addresses and made-up names.
 - Write commit messages in the imperative ("Add TOTP period field").
 
+## Release
+
+From v1.0.6, use one version for the desktop apps and both browser manifests.
+The version must advance beyond the previous signed Firefox version. Run
+`node --test extension/test/version.test.js` to check the package metadata.
+
+1. Add the versioned notes under `docs/releases/` and tag the tested commit.
+   The Release workflow prepares a draft and a separate `firefox` workflow
+   artifact containing the unsigned XPI.
+2. Submit that XPI and its matching source to Mozilla for self-distribution.
+   Keep the Firefox add-on ID. Compare the signed XPI's version, ID and
+   extension contents with the submission from the tagged commit.
+3. Attach the signed XPI as `99passwords-firefox-<version>-signed.xpi`. Add
+   its SHA-256 to the draft's `SHA256SUMS.txt`, verify the assets and then
+   publish the draft.
+
 By contributing you agree that your contribution is licensed under the MIT
 License of this project.

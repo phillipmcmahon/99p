@@ -10,6 +10,7 @@ use p99_core::backup;
 fn export_and_import() {
     let mut a = provision(MockYubiKey::new(5001));
     a.upsert(login("GitHub", "github.com", "me")).unwrap();
+    let (before_clone, _) = a.export_backup(false).unwrap();
     let mut backup = MockYubiKey::new(5002);
     a.clone_to(&mut backup, "Backup", None).unwrap();
     let (file, rk) = a.export_backup(true).unwrap();
@@ -34,12 +35,20 @@ fn export_and_import() {
     assert_eq!(v.entries.len(), want.len());
     let v2 = a.open_backup(&file, PASS).unwrap();
     assert_eq!(v2.vault_secret, v.vault_secret);
+    // Same vault, but a card added later is not a recipient of the old backup.
+    let mut clone = unlock(backup);
+    let before = clone.pin_attempts().unwrap();
+    let error = clone.open_backup(&before_clone, PASS).err().unwrap();
+    assert!(matches!(error, Error::Invalid(_)));
+    assert_eq!(clone.pin_attempts(), Ok(before));
+
     // A card that is not a recipient cannot open it.
     let mut stranger = provision(MockYubiKey::new(5003)).into_card();
-    assert_eq!(
-        backup::open_with_card(&mut Piv::new(&mut stranger), &file, PASS).err(),
-        Some(Error::Decrypt)
-    );
+    let before = stranger.pin_tries_left();
+    let error = backup::open_with_card(&mut Piv::new(&mut stranger), &file, PASS).err().unwrap();
+    assert!(matches!(error, Error::Invalid(_)));
+    assert!(error.to_string().contains("recovery key"));
+    assert_eq!(stranger.pin_tries_left(), before);
 
     // Tampering is detected.
     let mut t = file.clone();
@@ -56,4 +65,17 @@ fn export_and_import() {
     other.import_merge(&v).unwrap();
     assert_eq!(other.entries().unwrap().count(), want.len() + 1);
     assert_eq!(other.vault().unwrap().known_keys.len(), 1);
+}
+
+#[test]
+fn card_restore_requires_a_matching_live_vault() {
+    let a = provision(MockYubiKey::new(5010));
+    let (file, recovery_key) = a.export_backup(true).unwrap();
+    let mut fresh = MockYubiKey::new(5011);
+    let error = backup::open_with_card(&mut Piv::new(&mut fresh), &file, PASS).err().unwrap();
+    assert!(matches!(error, Error::Invalid(_)));
+    assert!(error.to_string().contains("recovery key"));
+    assert_eq!(fresh.pin_tries_left(), 3);
+    assert_eq!(fresh.touches, 0);
+    assert!(backup::open_with_recovery_key(&file, PASS, &recovery_key.unwrap()).is_ok());
 }

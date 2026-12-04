@@ -312,13 +312,7 @@ pub unsafe extern "C" fn p99_provision_with_options(
         let mut card = cards::open(reader)?;
         let opts = p99_core::session::ProvisionOptions { pin_attempts, ..cards::provision_options(label) };
         card.begin()?;
-        let has_vault = Session::open(&mut card).and_then(|mut p| p.has_vault());
-        let r = match has_vault {
-            Ok(true) => Err(Error::Invalid("card already holds a vault")),
-            Ok(false) => Session::provision_with_bank_mode(card, pass, &opts, single_bank),
-            Err(e) => Err(e),
-        };
-        let mut session = r?;
+        let mut session = Session::provision_with_bank_mode(card, pass, &opts, single_bank)?;
         session.card_mut().end();
         new_session(session, out)
     })

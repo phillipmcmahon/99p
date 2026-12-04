@@ -13,9 +13,11 @@ Field detection is Proton Pass's engine, vendored as one file in
 - `page.js`: finds fields with `vendor/autofill.js` (login, signup, change
   password, one-time code and identity forms, inside or outside `<form>`) and
   fills eligible fields in the selected form. The fill checks the original URL,
-  field ownership and types, and the form method and submission destinations.
-  A declared cross-origin action or `formaction` prevents a fill. The same
-  checks apply to generated passwords and previews.
+  field ownership and types, and each form's declared submission routes,
+  including submit button overrides. Cross-origin routes prevent a fill.
+  Passwords, generated password previews and one-time codes are filled
+  in native forms only when all declared routes use POST. Username-only
+  steps and field groups without a native form remain supported.
 - `content.js`: the 99passwords icon in login and identity fields (on focus or hover) and a dropdown under the
   field: the site's saved logins by name and username (pick one with the mouse
   or arrow keys and Enter to fill it), "Generate a strong password" (fills it at once, then opens Create Login to save it) on
@@ -56,20 +58,19 @@ Chromium. Install and launch the matching 99passwords desktop app first
 so it can register the Firefox native host. The add-on exchanges site and
 login information with the local desktop app over native messaging.
 
-1. Download `99passwords-firefox-<version>-unsigned.xpi` from the release.
-2. In Firefox, open `about:debugging#/runtime/this-firefox`, click
-   **Load Temporary Add-on**, and select the XPI.
-3. Unlock your vault and refresh open sign-in pages. Firefox removes the
-   temporary add-on on restart.
+1. Download `99passwords-firefox-<version>-signed.xpi` from the release.
+2. In Firefox, open `about:addons`, select **Extensions**, then use the gear
+   menu's **Install Add-on From File…**.
+3. Unlock your vault and refresh open sign-in pages.
 
-For a permanent installation, use a Mozilla-signed XPI. Open `about:addons`
-in Firefox, select **Extensions**, then use the gear menu's **Install Add-on
-From File…**. To sign for distribution through GitHub Releases, submit
-the add-on for self-distribution through Mozilla's developer hub and publish
-the signed XPI it returns. Keep the add-on ID unchanged so it matches the
-desktop app's native host registration.
+For a release, submit the unsigned XPI from the Release workflow's
+`firefox` artifact to Mozilla for self-distribution. Keep the add-on ID
+unchanged. Attach the signed file to the draft release with its checksum
+before publishing. The desktop app and both extension builds have the
+same version.
 [Mozilla signing and distribution guide](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/)
 
 To build the add-on from source, run `node scripts/build-firefox.js` from the
-repo root. Load `build/extension-firefox/manifest.json` as a temporary
-add-on and run the desktop app built from the same checkout.
+repo root. In `about:debugging#/runtime/this-firefox`, load
+`build/extension-firefox/manifest.json` as a temporary add-on and run the
+desktop app built from the same checkout.

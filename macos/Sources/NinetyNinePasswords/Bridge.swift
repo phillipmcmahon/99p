@@ -13,7 +13,7 @@ final class BridgeHandler: BridgeDelegate {
     private var locked = true
     let server = BridgeServer()
 
-    var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.11" }
+    var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.6" }
 
     var isLocked: Bool {
         lock.lock()
