@@ -3,7 +3,7 @@
        Needs target\debug\p99_ffi.dll: built by scripts\check.ps1 (cargo rustc, crate type cdylib). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <P99NativeDir Condition="'$(P99NativeDir)' == ''">$(MSBuildThisFileDirectory)..\..\target\debug\</P99NativeDir>

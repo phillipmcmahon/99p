@@ -5,18 +5,23 @@ use zeroize::Zeroize;
 
 use crate::card::SmartCard;
 use crate::codec;
+use crate::container::{BankHeader, VAULT_SLOT};
 use crate::crypto;
 use crate::error::{Error, Result};
 use crate::model::Vault;
 use crate::payload;
 use crate::piv::Piv;
 use crate::secret::SecretBytes;
+use crate::store;
 
 const PREFIX_LEN: usize = 61; // through recipient_count
 const RECIPIENT_LEN: usize = 102;
 const TYPE_CARD: u8 = 1;
 const TYPE_RECOVERY: u8 = 2;
 const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const WRONG_CARD_CONTEXT: Error = Error::Invalid(
+    "this backup does not match the current YubiKey vault; use the backup's recovery key",
+);
 
 /// Inputs for an export, taken from an unlocked session.
 pub struct ExportParams<'a> {
@@ -242,24 +247,44 @@ pub fn open_with_recovery_key(file: &[u8], pass: &[u8], recovery_key: &str) -> R
     finish(&p, &dek)
 }
 
-/// Opens a `.99p` with the passphrase and an inserted YubiKey (one touch).
+/// Opens a `.99p` with the passphrase and a matching live YubiKey vault (one touch).
 pub fn open_with_card<C: SmartCard>(piv: &mut Piv<C>, file: &[u8], pass: &[u8]) -> Result<Vault> {
-    let p = parse(file)?;
     piv.select()?;
-    let pubkey = piv
-        .slot_pubkey(crate::container::VAULT_SLOT)?
-        .ok_or(Error::Decrypt)?;
+    let live = store::load(piv).map_err(|error| match error {
+        Error::NoValidVault => WRONG_CARD_CONTEXT,
+        other => other,
+    })?;
+    open_with_card_for_bank(piv, file, pass, &live.header)
+}
+
+/// The supplied header came from the connected card or the verified unlocked session.
+pub(crate) fn open_with_card_for_bank<C: SmartCard>(
+    piv: &mut Piv<C>, file: &[u8], pass: &[u8], live: &BankHeader,
+) -> Result<Vault> {
+    let p = parse(file)?;
+    if p.uuid != live.uuid || p.kdf_id != live.kdf_id || p.salt != live.salt
+        || live.slot != VAULT_SLOT || piv.serial()? != live.card_serial
+    {
+        return Err(WRONG_CARD_CONTEXT);
+    }
+    let pubkey = piv.slot_pubkey(VAULT_SLOT)?.ok_or(WRONG_CARD_CONTEXT)?;
     let id = crypto::card_fpr(&pubkey);
+    if id != live.card_fpr {
+        return Err(WRONG_CARD_CONTEXT);
+    }
     let rec = p
         .recipients
         .iter()
         .find(|x| x[0] == TYPE_CARD && x[1..9] == id)
-        .ok_or(Error::Decrypt)?;
-    let pk = crypto::derive_passphrase_key(p.kdf_id, pass, &p.salt)?;
+        .ok_or(WRONG_CARD_CONTEXT)?;
     let eph: [u8; 33] = rec[9..42].try_into().unwrap();
     let e = crypto::pubkey_uncompressed(&crypto::parse_pubkey(&eph)?);
-    piv.verify_pin(&crypto::derive_pin(pk.as_slice()))?;
-    let z = piv.ecdh(crate::container::VAULT_SLOT, &e)?;
+    let pk = crypto::derive_passphrase_key(live.kdf_id, pass, &live.salt)?;
+    let mut pin = crypto::derive_pin(pk.as_slice());
+    let verified = piv.verify_pin(&pin);
+    pin.zeroize();
+    verified?;
+    let z = piv.ecdh(VAULT_SLOT, &e)?;
     let kek = crypto::card_kek(z.as_slice(), pk.as_slice(), &p.uuid, &id, &eph, p.revision);
     let dek = unwrap_dek(&p, rec, &kek)?;
     finish(&p, &dek)

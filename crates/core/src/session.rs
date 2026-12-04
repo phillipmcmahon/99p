@@ -130,30 +130,26 @@ fn provision_card<D: SmartCard>(
     if pin_attempts == 0 {
         return Err(Error::Invalid("choose between 1 and 255 failed password attempts"));
     }
-    let (alg, key) = if fw >= [5, 3, 0] {
-        let (alg, is_default) = piv.mgmt_key_info()?;
-        match (is_default, current) {
-            (true, _) => (alg, piv::DEFAULT_MGMT_KEY.to_vec()),
-            (false, Some(k)) => (alg, k.to_vec()),
-            (false, None) => return Err(Error::ManagementKey),
-        }
-    } else {
-        (
-            piv::ALG_3DES,
-            current.map_or(piv::DEFAULT_MGMT_KEY.to_vec(), <[u8]>::to_vec),
-        )
-    };
-    if fw >= [5, 3, 0] && piv.metadata(VAULT_SLOT)?.is_some() {
-        return Err(Error::Invalid("slot 0x82 already holds a key"));
+    if fw < [5, 3, 0] {
+        return Err(Error::Unsupported(
+            "setup and cloning require YubiKey firmware 5.3 or later to check that the vault slot is empty",
+        ));
     }
+    piv.require_empty_vault_slot()?;
     let not_default = Error::Invalid(
         "this YubiKey's PIV PIN or PUK is not the factory default; reset its PIV application first",
     );
     for r in [piv::REF_PIN, piv::REF_PUK] {
-        if fw >= [5, 3, 0] && piv.pin_info(r)?.is_some_and(|(default, _)| !default) {
+        if !piv.pin_info(r)?.is_some_and(|(default, left)| default && left > 0) {
             return Err(not_default);
         }
     }
+    let (alg, is_default) = piv.mgmt_key_info()?;
+    let key = match (is_default, current) {
+        (true, _) => piv::DEFAULT_MGMT_KEY.to_vec(),
+        (false, Some(k)) => k.to_vec(),
+        (false, None) => return Err(Error::ManagementKey),
+    };
     let old_alg = MgmtKeyAlg::from_u8(alg).ok_or(Error::Unsupported("management key algorithm"))?;
     piv.authenticate(alg, &key)?;
     // SET PIN RETRIES needs the management key and the PIN, and resets both
@@ -363,6 +359,9 @@ impl<C: SmartCard> Session<C> {
         card: C, pass: &[u8], opts: &ProvisionOptions, single_bank: bool, kdf_id: u8,
     ) -> Result<Self> {
         let mut s = Self::open(card)?;
+        if s.has_vault()? {
+            return Err(Error::Invalid("card already holds a vault"));
+        }
         let now = (s.clock)();
         let salt = crypto::random_bytes()?;
         let p = crypto::derive_passphrase_key(kdf_id, pass, &salt)?;
@@ -442,7 +441,15 @@ impl<C: SmartCard> Session<C> {
 
     /// Opens a `.99p` with this session's card (one touch).
     pub fn open_backup(&mut self, file: &[u8], pass: &[u8]) -> Result<Vault> {
-        let r = crate::backup::open_with_card(&mut self.piv, file, pass);
+        let r = (|| {
+            let Some(unlocked) = &self.state else {
+                return crate::backup::open_with_card(&mut self.piv, file, pass);
+            };
+            self.piv.select()?;
+            let current = check_committed(&mut self.piv, unlocked.committed)?
+                .ok_or(Error::NoValidVault)?;
+            crate::backup::open_with_card_for_bank(&mut self.piv, file, pass, &current.header)
+        })();
         self.guard(r)
     }
 

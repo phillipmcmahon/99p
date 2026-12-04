@@ -65,14 +65,29 @@ if (!globalThis.__p99) {
   // login, signup, change or code form, else an identity form.
   const targets = new Map();
   let selection;
-  const formDestination = form => {
-    if (!form) return "";
-    const actions = [form.action, ...Array.from(form.elements)
-      .filter(el => el.hasAttribute("formaction")).map(el => el.formAction)];
-    return actions.every(action => {
-      try { return new URL(action, location.href).origin === location.origin; }
-      catch { return false; }
-    }) ? JSON.stringify([form.method, actions]) : null;
+  const formProperty = (form, name) => Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, name).get.call(form);
+  const formDestination = (form, sensitive) => {
+    // Named controls can shadow form properties. Use the native accessors.
+    const action = formProperty(form, "action");
+    const method = formProperty(form, "method");
+    const routes = [[action, method]];
+    // form.elements omits image submitters. Owner lookup also covers controls
+    // associated with this form from elsewhere in the same tree.
+    const overrides = Node.prototype.getRootNode.call(form).querySelectorAll(
+      "input[formaction], input[formmethod], button[formaction], button[formmethod]",
+    );
+    for (const el of overrides) {
+      if (el.form !== form || !["submit", "image"].includes(el.type)) continue;
+      routes.push([el.hasAttribute("formaction") ? el.formAction : action,
+        el.hasAttribute("formmethod") ? el.formMethod : method]);
+    }
+    return routes.every(([action, method]) => {
+      if (sensitive && method !== "post") return false;
+      try {
+        const url = new URL(action, location.href);
+        return url.protocol === "https:" && url.origin === location.origin && !url.username && !url.password;
+      } catch { return false; }
+    }) ? JSON.stringify(routes) : null;
   };
   const pick = () => {
     const el = document.activeElement;
@@ -89,12 +104,15 @@ if (!globalThis.__p99) {
 
   // Identity fields of `f`: the engine's, then hints for the fields it left
   // untyped in the same form (selects, textareas, address line 2...).
-  const identityTargets = f => {
-    const out = f.plan.identity.map(({ i, key }) => ({ el: f.fields[i].el, key }));
+  const identityTargets = (f, focused) => {
+    const scope = f.form;
+    const owner = scope instanceof HTMLFormElement ? scope : null;
+    const inGroup = el => el.form === owner && (scope !== null || el === focused);
+    const out = f.plan.identity.map(({ i, key }) => ({ el: f.fields[i].el, key })).filter(({ el }) => inGroup(el));
+    if (!scope) return out;
     const typed = new Set(f.fields.map(x => x.el));
-    const scope = f.form || document;
     for (const el of scope.querySelectorAll("input, select, textarea")) {
-      if (typed.has(el) || !visible(el)) continue;
+      if (!inGroup(el) || typed.has(el) || !visible(el)) continue;
       if (["hidden", "submit", "button", "checkbox", "radio", "file", "image", "reset"].includes(el.type)) continue;
       const key = P99.identityKey({ type: el.type, autocomplete: el.getAttribute("autocomplete") || "", name: el.name,
         id: el.id, placeholder: el.placeholder || "", label: labelOf(el) });
@@ -125,32 +143,39 @@ if (!globalThis.__p99) {
     probe(id, origin, force, selected) {
       if (location.origin !== origin || document.prerendering) return null;
       let target;
+      let focused = document.activeElement;
       if (selected) {
         if (selection?.id !== id) return null;
         const { field, owner, type, url } = selection;
         selection = null;
         if (!field.isConnected || field.form !== owner || field.type !== type || location.href !== url) return null;
         target = targetOf(field);
+        focused = field;
       } else {
         target = pick();
       }
       if (!target?.plan.mode) return null;
-      const destination = formDestination(target.form);
-      if (destination === null) return null;
-      const fields = [...new Set([...target.fields.map(f => f.el), ...identityTargets(target).map(f => f.el)])]
-        .map(el => ({ el, owner: el.form, type: el.type }));
-      targets.set(id, { target, destination, fields, url: location.href });
       const p = target.plan;
-      const userEl = p && (p.username !== null ? target.fields[p.username].el : p.hiddenUsername !== null ? target.fields[p.hiddenUsername].el : null);
+      const userEl = target.fields[p.username ?? p.hiddenUsername]?.el;
       const username = userEl && userEl.value ? userEl.value : null;
-      if (force === "save") {
-        const pw = p ? els(target, p.passwords).map(el => el.value).find(Boolean) || null : null;
-        return { mode: "signup", username, password: pw };
+      let mode = p.mode === "change" ? "login" : p.mode;
+      if (force === "save" || (force === "signup" && p.passwords.length && p.mode !== "change")) {
+        mode = "signup";
+      } else if (force === "identity" && p.identity.length) {
+        mode = "identity";
+      } else if (p.mode === "login" && userEl && visible(userEl) && !els(target, p.passwords).some(visible) && p.otp === null) {
+        mode = "username";
       }
-      if (force === "signup" && p && p.passwords.length && p.mode !== "change") return { mode: "signup", username };
-      if (force === "identity" && p && p.identity.length) return { mode: "identity", username: null };
-      const mode = p.mode === "login" && userEl && visible(userEl) && !els(target, p.passwords).some(visible) && p.otp === null
-        ? "username" : p.mode === "change" ? "login" : p.mode;
+      const identity = mode === "identity" ? identityTargets(target, focused) : [];
+      if (mode === "identity" && !identity.length) return null;
+      const fields = (mode === "identity" ? identity : target.fields)
+        .map(({ el }) => ({ el, owner: el.form, type: el.type }));
+      const sensitive = mode !== "username" && mode !== "identity";
+      const destinations = [...new Set(fields.map(f => f.owner).filter(Boolean))]
+        .map(form => ({ form, route: formDestination(form, sensitive) }));
+      if (destinations.some(({ route }) => route === null)) return null;
+      targets.set(id, { target, identity, destinations, fields, sensitive, url: location.href });
+      if (force === "save") return { mode, username, password: els(target, p.passwords).map(el => el.value).find(Boolean) || null };
       return { mode, username: mode === "identity" ? null : username };
     },
     cancel(id) { targets.delete(id); },
@@ -158,8 +183,10 @@ if (!globalThis.__p99) {
       const bound = targets.get(id);
       if (final) targets.delete(id);
       if (!bound || location.origin !== origin || location.href !== bound.url || document.prerendering) return false;
-      const { target: f, destination, fields } = bound;
-      const valid = () => location.href === bound.url && (!f.form || f.form.isConnected) && formDestination(f.form) === destination &&
+      const { target: f, identity, destinations, fields, sensitive } = bound;
+      if (!sensitive && (creds.password || creds.totp)) return false;
+      const valid = () => location.href === bound.url && (!f.form || f.form.isConnected) &&
+        destinations.every(({ form, route }) => form.isConnected && formDestination(form, sensitive) === route) &&
         fields.every(({ el, owner, type }) => el.isConnected && el.form === owner && el.type === type);
       if (!valid()) return false;
       const write = (el, value) => {
@@ -167,7 +194,7 @@ if (!globalThis.__p99) {
       };
       const p = f.plan;
       if (creds.identity) {
-        for (const { el, key } of identityTargets(f)) {
+        for (const { el, key } of identity) {
           const v = P99.identityValue(creds.identity, key);
           if (v && !el.value) write(el, v);
         }

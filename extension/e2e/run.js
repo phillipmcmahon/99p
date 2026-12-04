@@ -18,14 +18,14 @@ const approvedOrigin = base + ":8443";
 const otherOrigin = base + ":9443";
 
 const PAGES = {
-  "/login": `<form><input name="login" autocomplete="username"><input type="password" name="pw"></form>`,
+  "/login": `<form method="post"><input name="login" autocomplete="username"><input type="password" name="pw"></form>`,
   "/username": `<form action="/password"><label for="username">Username</label><input id="username" name="username" autocomplete="username"><button>Continue</button></form>`,
-  "/password": `<form><input type="password" name="pw" autocomplete="current-password"></form>`,
-  "/signup": `<form><input type="email" autocomplete="email"><input type="password" autocomplete="new-password"><input type="password" autocomplete="new-password"></form>`,
-  "/otp": `<form><input autocomplete="one-time-code"></form>`,
-  "/join": `<h1>Create your account</h1><form><input name="first" placeholder="First name"><input type="email" name="email" placeholder="Email">` +
+  "/password": `<form method="post"><input type="password" name="pw" autocomplete="current-password"></form>`,
+  "/signup": `<form method="post"><input type="email" autocomplete="email"><input type="password" autocomplete="new-password"><input type="password" autocomplete="new-password"></form>`,
+  "/otp": `<form method="post"><input autocomplete="one-time-code"></form>`,
+  "/join": `<h1>Create your account</h1><form method="post"><input name="first" placeholder="First name"><input type="email" name="email" placeholder="Email">` +
     `<input type="password" name="pw" placeholder="Password"><label><input type="checkbox"> I agree to the terms</label><button>Create account</button></form>`,
-  "/change": `<form><h2>Change password</h2><input type="password" name="pw" placeholder="Current password">` +
+  "/change": `<form method="post"><h2>Change password</h2><input type="password" name="pw" placeholder="Current password">` +
     `<input type="password" name="new" placeholder="New password"><input type="password" name="again" placeholder="Confirm new password"><button>Update</button></form>`,
   "/address": `<form><input name="fullname" autocomplete="name"><input type="email" name="mail">` +
     `<textarea name="address"></textarea><input name="zip"><select name="country"><option value="">-</option>` +

@@ -114,8 +114,11 @@ fn custom_password_attempts_are_enforced_by_each_card() {
 #[test]
 fn older_cards_report_remaining_attempts_without_a_limit() {
     let opts = ProvisionOptions { pin_attempts: 4, ..opts() };
-    let card = MockYubiKey::with_firmware(1025, [5, 2, 7]);
-    let mut session = Session::provision(card, PASS, &opts).unwrap();
+    // Model an older card with a vault created before the new setup restriction.
+    let card = MockYubiKey::with_firmware(1025, [5, 3, 0]);
+    let mut card = Session::provision(card, PASS, &opts).unwrap().into_card();
+    card.firmware = [5, 2, 7];
+    let mut session = unlock(card);
     assert_eq!(session.pin_attempts(), Ok((4, None)));
     assert_eq!(session.unlock(b"wrong"), Err(Error::WrongPin { tries_left: 3 }));
     assert_eq!(session.pin_attempts(), Ok((3, None)));
@@ -129,9 +132,11 @@ fn piv_reset_erases_vault_and_other_piv_objects_and_allows_new_setup() {
     const OBJECT: u32 = 0x5fff55;
     let options = ProvisionOptions { pin_attempts: 6, ..opts() };
     for firmware in [[5, 2, 7], [5, 7, 2]] {
-        let mut s = Session::provision(MockYubiKey::with_firmware(SERIAL, firmware), PASS, &options).unwrap();
+        let card = MockYubiKey::with_firmware(SERIAL, firmware.max([5, 3, 0]));
+        let mut s = Session::provision(card, PASS, &options).unwrap();
         s.upsert(login("Example", "example.com", "alice")).unwrap();
         let mut card = s.into_card();
+        card.firmware = firmware;
         let (alg, management_key) = card.mgmt_key();
         let management_key = management_key.to_vec();
         let mut piv = piv::Piv::new(&mut card);
@@ -160,9 +165,11 @@ fn piv_reset_erases_vault_and_other_piv_objects_and_allows_new_setup() {
         if firmware >= [5, 3, 0] {
             assert!(piv.slot_pubkey(0x83).unwrap().is_none());
             assert_eq!(piv.pin_info(piv::REF_PUK).unwrap(), Some((true, 3)));
+            let s = Session::provision(card, PASS, &options).unwrap();
+            assert_eq!(s.entries().unwrap().count(), 0);
+        } else {
+            assert!(matches!(Session::provision(card, PASS, &options), Err(Error::Unsupported(_))));
         }
-        let s = Session::provision(card, PASS, &options).unwrap();
-        assert_eq!(s.entries().unwrap().count(), 0);
     }
 }
 
@@ -255,21 +262,38 @@ fn firmware_variants() {
     // 5.7: AES-192 factory default, rotated to AES-256.
     let s = provision(MockYubiKey::with_firmware(1006, [5, 7, 2]));
     assert_eq!(s.card().mgmt_key().0, piv::ALG_AES256);
-    // 5.2: no metadata command, 3DES default and 3DES replacement.
-    let s = provision(MockYubiKey::with_firmware(1007, [5, 2, 7]));
+    // 5.3: metadata supported, 3DES default and 3DES replacement.
+    let s = provision(MockYubiKey::with_firmware(1007, [5, 3, 0]));
     assert_eq!(s.card().mgmt_key().0, piv::ALG_3DES);
     let s = unlock(s.into_card());
     assert!(s.is_unlocked());
 }
 
 #[test]
+fn setup_and_clone_require_slot_metadata() {
+    let mut card = MockYubiKey::with_firmware(1030, [5, 2, 7]);
+    assert!(matches!(Session::provision(&mut card, PASS, &opts()), Err(Error::Unsupported(_))));
+    let mut primary = provision(MockYubiKey::new(1031));
+    assert!(matches!(primary.clone_to(&mut card, "Backup", None), Err(Error::Unsupported(_))));
+    assert_eq!(card.pin_tries_left(), 3);
+    assert_eq!(card.mgmt_key(), (piv::ALG_3DES, piv::DEFAULT_MGMT_KEY.as_slice()));
+    assert!(card.objects.is_empty());
+    assert_eq!(primary.vault().unwrap().known_keys.len(), 1);
+}
+
+#[test]
 fn occupied_slot_is_refused() {
-    let card = provision(MockYubiKey::new(1008)).into_card();
-    let r = Session::provision(card, PASS, &opts());
-    assert!(matches!(
-        r.err(),
-        Some(Error::Invalid(_)) | Some(Error::ManagementKey)
-    ));
+    let mut card = MockYubiKey::new(1008);
+    let mut piv = piv::Piv::new(&mut card);
+    piv.select().unwrap();
+    piv.authenticate(piv::ALG_3DES, &piv::DEFAULT_MGMT_KEY).unwrap();
+    let pubkey = piv.generate_p256(0x82).unwrap();
+    assert_eq!(Session::provision(&mut card, PASS, &opts()).err(),
+        Some(Error::Invalid("slot 0x82 already holds a key")));
+    let mut piv = piv::Piv::new(&mut card);
+    assert_eq!(piv.slot_pubkey(0x82).unwrap(), Some(pubkey));
+    assert_eq!(piv.pin_info(piv::REF_PIN), Ok(Some((true, 3))));
+    assert_eq!(piv.pin_info(piv::REF_PUK), Ok(Some((true, 3))));
 }
 
 #[test]

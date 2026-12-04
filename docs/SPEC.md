@@ -2,8 +2,7 @@
 
 > "I got 99passwords, but a breach ain't one."
 
-Status: **draft v1**, for review before the core is implemented. Normative
-words (MUST, SHOULD) are used loosely but on purpose. All integers are
+This document describes the v1 vault, backup and bridge formats. All integers are
 little-endian unless stated. `||` is concatenation. "Card" means a YubiKey 5
 running the PIV application.
 
@@ -387,17 +386,17 @@ management key authentication.
 
 ### 8.1 New vault on a fresh card
 
-1. SELECT, read version and serial. Read metadata for slot 9B on fw ≥ 5.3.
+1. SELECT, read version and serial. New vault and backup-key provisioning
+   require firmware 5.3 or later. Opening existing vaults does not impose
+   this provisioning minimum.
 2. **Management key**: if metadata says default, use the default key
    (`010203040506070801020304050607080102030405060708`; 3DES before 5.7,
-   AES-192 on 5.7+). If it is **not** default, ask the user for the current key
-   (hex). Never overwrite blindly. On fw < 5.3, try the default, and prompt on
-   failure.
-3. **Slot 0x82**: if metadata shows a key already there, stop and ask (it might
-   be the user's). The UI may offer another retired slot (82..95).
-4. **PIN and PUK** must be the factory defaults (metadata `05` on fw ≥ 5.3;
-   otherwise the default PIN must verify). If not, stop: the user can choose
-   **Reset YubiKey PIV** or use another key.
+   AES-192 on 5.7+). A non-default management key requires the existing key.
+3. **Slot 0x82**: GET METADATA MUST report an empty reference. Setup stops if
+   the slot is occupied or its state cannot be established.
+4. **PIN and PUK** metadata MUST confirm factory defaults and remaining
+   attempts. Complete these checks before verifying the PIN or changing
+   any credential or slot. A dedicated fresh key is the safest setup target.
 5. Create the salt; derive `P` and `PIN`.
 6. Authenticate the management key, VERIFY `123456`, then SET PIN RETRIES
    to the selected PIN limit (1–255) and one PUK attempt
@@ -687,7 +686,7 @@ Chromium. Only Chromium supplies the optional favicon from its browser cache.
 
 Extension to app:
 - `{"type":"cancel","req_id":"r1"}` when the extension gives up (3 min timeout).
-- `{"type":"hello","ext_version":"1.0.5"}` → `{"type":"hello","app_version":"…","locked":true}`
+- `{"type":"hello","ext_version":"1.0.6"}` → `{"type":"hello","app_version":"…","locked":true}`
 - `{"type":"open","req_id":"o1"}` opens the desktop panel and replies
   `{"type":"opened","req_id":"o1"}` once it is shown. The extension sends
   this from the explicit **Open 99passwords** menu action in a top-frame
@@ -759,20 +758,26 @@ Extension to app:
   `login` fill.
 - The bridge answers `{"type":"error","code":"app_unavailable"|"app_untrusted"}`
   (no `req_id`) if it cannot reach or trust the app.
-- The extension pins each request to the top-frame Chrome document ID
+- The extension pins each request to the browser's top-frame document ID
   and the original form and fields. If the document, URL, fields or submission
   destination change, or the form targets a different origin, the fill
   stops. This applies to password previews too. The extension drops its
   references after each request and never stores credentials.
-  The form check covers the declared form action, any submit control's
-  `formaction`, the form method, and the original fields' ownership and types.
+  The form check covers each selected field's native form owner and all
+  declared submitter action and method overrides, including controls
+  associated from outside the form. Passwords, generated-password previews
+  and one-time codes require POST on all declared routes in a native form.
+  Same-origin username-only fills can use GET. For a group without a
+  native form the extension checks the bound fields and their ownership.
+  Identity fill stays within the selected group. The destination page can
+  read values placed in its fields.
   The inline menu accepts trusted user events. It passes selection and
   request metadata to the service worker. The service worker handles the
   credential reply and injects it only into the bound document.
-- The manifest requests `nativeMessaging`, `activeTab`, `scripting` and
-  `favicon`. Icons come from Chrome's local favicon cache. Host access and
-  content-script matches are limited to `https://*/*`, while the fill path
-  further limits autofill to standard-port HTTPS. The browser shortcut
+- The manifest requests `nativeMessaging`, `activeTab` and `scripting`.
+  Chromium also requests `favicon` for its local cache. Host access and
+  content-script matches are limited to `https://*/*`. Login and one-time
+  code fills can use a saved non-default HTTPS origin (§6.6). The browser shortcut
   defaults to Cmd+Shift+L or Ctrl+Shift+L on Windows. Cmd+\ also works through
   the content script.
 
@@ -788,8 +793,13 @@ recipient = type u8 (1 YubiKey, 2 recovery key) | id[8] | eph_pub[33] | wrap_non
 ```
 
 - YubiKey recipient: as §5.2, with `id = card_fpr` and info
-  `vault_uuid || id || eph_pub || revision`. Opening it verifies the PIN
-  derived from the file's salt first (§5.3).
+  `vault_uuid || id || eph_pub || revision`. Before verifying a PIN, opening
+  checks the card identity, recipient and the live vault's UUID, KDF ID and
+  salt. If there is an unlocked session, the live bank must match the
+  authenticated session snapshot. Derive the PIN from the live vault's KDF
+  context. For an absent or different vault, use the backup recovery key
+  and original passphrase. A wrong passphrase for a matching vault still
+  consumes a card attempt.
 - Recovery-key recipient: `R = random(20)`, shown once as 8 groups of 4
   Crockford base32 characters plus one group of check characters
   (SHA-256(R)[0..2]); `id = SHA-256("99p/v1/rk-id" || R)[0..8]`; eph_pub is all
@@ -920,11 +930,11 @@ rewrite a live card's PIN during the migration.
 5. Writing objects needs the management key, which only exists inside the
    vault. So without a prior unlock, malware cannot overwrite the vault with
    chosen content. It could delete objects only by resetting PIV (point 4).
-6. A trace of the PC/SC traffic during unlock can expose the derived PIN.
-   Together with the readable salt, it becomes an offline passphrase
-   verifier. A correct guess still needs the card's ECDH result to decrypt
-   the vault, or a valid file recovery key to open a corresponding export.
-   Argon2id slows each guess for ID 3. ID 2 retains the legacy HKDF cost.
+6. The app does not establish a secure messaging channel for PC/SC traffic.
+   A full capture of a successful unlock can expose the derived PIN and
+   the card's ECDH response. A capture and the corresponding encrypted
+   snapshot permit offline passphrase guesses against that snapshot.
+   Argon2id slows guesses for ID 3. ID 2 retains the legacy HKDF cost.
 7. The service worker derives the displayed origin from the browser's
    sender or tab metadata. Login and one-time-code autofill require an
    explicitly saved HTTPS hostname and stay bound to the original top-frame

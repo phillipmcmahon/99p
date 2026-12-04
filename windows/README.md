@@ -1,7 +1,9 @@
 # 99passwords for Windows
 
-A tray app for Windows 10 and 11, on x64 and ARM64. It is the Windows twin of
-the macOS menu bar app: the same Rust core through the same C ABI
+A tray app for supported editions of Windows 11 and Windows 10 LTSC or
+Enterprise, on x64 and ARM64. See Microsoft's [.NET 10 platform support
+table](https://learn.microsoft.com/en-us/dotnet/core/install/windows#supported-versions).
+It uses the same Rust core as the macOS menu bar app through the same C ABI
 (`crates/ffi/include/p99.h`, built as `p99_ffi.dll`), the YubiKey reached
 through WinSCard (`crates/pcsc`), and the Chrome extension talking to it
 through `99p-bridge.exe` over a named pipe.
@@ -13,12 +15,10 @@ through `99p-bridge.exe` over a named pipe.
 | `Tests/` | Console test runner (no NuGet): the C ABI over mock YubiKeys, bridge messages, the pipe server end to end through the real `99p-bridge.exe`, and the native host registration |
 | `build.ps1` | Builds a self-contained app folder (and optionally a zip) for `x64` or `arm64` |
 
-No NuGet packages: only the .NET 8 SDK and Windows.
-
 ## Build and run
 
 You need Rust (stable, MSVC toolchain), the Visual Studio 2022 Build Tools
-with the C++ workload (x64 and ARM64 tools) and the .NET 8 SDK.
+with the C++ workload (x64 and ARM64 tools) and the .NET 10 SDK.
 
 ```powershell
 windows\build.ps1                 # this machine's architecture
@@ -27,10 +27,10 @@ windows\build.ps1 -Arch arm64 -Zip
 windows\build\99passwords-arm64\99passwords.exe
 ```
 
-The output folder holds `99passwords.exe` (self-contained, no .NET install
-needed), `p99_ffi.dll`, `99p-bridge.exe` and `extension\` for Chrome's "Load
-unpacked". It needs no installer and no admin rights: unzip it anywhere and
-run it.
+The output folder holds `99passwords.exe` with the .NET 10 runtime,
+`p99_ffi.dll`, `99p-bridge.exe` and `extension\` for Chrome's "Load unpacked".
+Unzip it and run it as a regular user. Runtime security fixes reach this
+self-contained build through updated 99passwords packages.
 
 Tests:
 
@@ -42,7 +42,7 @@ cargo test -p p99-pcsc -- --ignored   # with a YubiKey plugged in (read-only)
 For UI work, a debug build can run on in-memory YubiKeys (the core's
 `MockYubiKey`, never in a release build): `cargo rustc -p p99-ffi --crate-type cdylib`,
 `dotnet build windows\App`, then set `P99_MOCK=1` before starting
-`windows\App\bin\Debug\net8.0-windows\99passwords.exe`. Demo passphrase:
+`windows\App\bin\Debug\net10.0-windows\99passwords.exe`. Demo passphrase:
 "correct horse battery staple". Adding `P99_SNAPSHOT=<folder>` walks through
 the screens, saves each as a PNG and quits.
 

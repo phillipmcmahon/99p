@@ -44,7 +44,7 @@ jobs:
       - run: rustup update stable && rustup default stable
       - uses: actions/setup-dotnet@v6.1.0
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
