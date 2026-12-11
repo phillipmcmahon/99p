@@ -15,6 +15,9 @@ A password manager for macOS and Windows whose vault lives **only on your
 YubiKey**. No cloud, no account, no vault file on your computer. To unlock it you type your master
 password and touch the key.
 
+[**v1.0.7 release notes**](docs/releases/v1.0.7.md) explain the autofill fix
+for login forms that omit the method and action attributes.
+
 [**v1.0.6 release notes**](docs/releases/v1.0.6.md) cover safer browser autofill,
 YubiKey setup and restore safeguards, .NET 10 LTS on Windows and the shared
 desktop and browser version. The [v0.1.11 notes](docs/releases/v0.1.11.md)

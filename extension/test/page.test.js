@@ -31,17 +31,22 @@ function loginPage() {
   class Node {
     getRootNode() { return document; }
   }
-  class Form extends Node {
+  class Element extends Node {
+    hasAttribute(key) { return this.attributes.has(key); }
+    setAttribute(key, value) { this.attributes.set(key, value); }
+  }
+  class Form extends Element {
     constructor() {
       super();
+      this.attributes = new Map();
       this.action = origin + "/login";
       this.method = "post";
       this.isConnected = true;
     }
     get action() { return this.actionUrl; }
     set action(url) { this.actionUrl = url; }
-    get method() { return this.methodName; }
-    set method(name) { this.methodName = name; }
+    get method() { return this.attributes.get("method") || "get"; }
+    set method(name) { this.attributes.set("method", name); }
     querySelectorAll() { return this.elements; }
   }
   const form = new Form();
@@ -59,7 +64,7 @@ function loginPage() {
   const detected = { form, type: "login", fields: [{ el: password, type: "password" }] };
   const P99Detect = { run: () => [detected] };
   const context = createContext({
-    URL, Node, document, location, P99, P99Detect, HTMLFormElement: Form, HTMLInputElement: Input,
+    URL, Node, Element, document, location, P99, P99Detect, HTMLFormElement: Form, HTMLInputElement: Input,
     HTMLSelectElement: class {}, HTMLTextAreaElement: class {}, Event: class {},
     getComputedStyle: () => ({ display: "block", visibility: "visible" }),
   });
@@ -164,4 +169,72 @@ test("identity hints stay inside the selected formless group", () => {
   assert.equal(city.value, "Bristol");
   assert.equal(unrelated.value, "");
   assert.equal(elsewhere.value, "");
+});
+
+function implicitLogin(url = "https://example.com/app/#/login") {
+  const page = loginPage();
+  page.form.attributes.clear();
+  page.location.href = page.form.action = url;
+  page.location.origin = new URL(url).origin;
+  return page;
+}
+
+for (const inline of [true, false]) {
+  for (const url of ["https://example.com:5001/#/signin/password", "https://example.com/app/#/login"]) {
+    test("implicit login requires POST before writing " + url + " inline=" + inline, () => {
+      const { api, form, password, location, Input, detected } = implicitLogin(url);
+      if (!url.includes("5001")) {
+        const user = new Input(form, "text");
+        form.elements.unshift(user);
+        detected.fields.unshift({ el: user, type: "username" });
+      }
+      if (inline) api.select("a", password);
+      assert.equal(api.probe("a", location.origin, null, inline).mode, "login");
+      assert.equal(form.method, "get");
+      password.dispatchEvent = () => assert.equal(form.method, "post");
+      assert.equal(api.fill("a", location.origin, { username: "tester", password: "dummy" }, true), true);
+      assert.equal(password.value, "dummy");
+      assert.equal(form.method, "post");
+      if (form.elements.length === 2) assert.equal(form.elements[0].value, "tester");
+    });
+  }
+}
+
+for (const [label, change] of [
+  ["explicit GET", ({form}) => {form.method = "get";}],
+  ["empty method", ({form}) => {form.method = "";}],
+  ["explicit action", ({form}) => form.attributes.set("action", "")],
+  ["another port", ({form}) => {form.action = "https://example.com:8443/";}],
+  ["external override", ({form, Input, external}) => {
+    const button = new Input(form, "submit");
+    button.attributes.set("formmethod", "post");
+    external.push(button);
+  }],
+]) {
+  test("reject " + label + " before and after probe", () => {
+    const page = implicitLogin();
+    assert.ok(page.api.probe("a", origin, null));
+    change(page);
+    assert.equal(page.api.probe("b", origin, null), null);
+    assert.equal(page.api.fill("a", origin, {password:"dummy"}, true), false);
+    assert.equal(page.password.value, "");
+  });
+}
+test("cancel and save never modify a form", () => {
+  const {api,form}=implicitLogin();
+  api.probe("a", origin, null);
+  api.cancel("a");
+  assert.equal(api.probe("save",origin,"save"),null);
+  assert.equal(api.fill("a",origin,{password:"dummy"},true),false);
+  assert.equal(form.hasAttribute("method"),false);
+});
+test("revalidate after a username input handler removes POST", () => {
+  const {api,form,password,Input,detected}=implicitLogin();
+  const user=new Input(form,"text");
+  form.elements.unshift(user);
+  detected.fields.unshift({el:user,type:"username"});
+  user.dispatchEvent=()=>form.attributes.clear();
+  api.probe("a",origin,null);
+  assert.equal(api.fill("a",origin,{username:"tester",password:"dummy"},true),false);
+  assert.equal(password.value,"");
 });

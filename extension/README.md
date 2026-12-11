@@ -18,6 +18,12 @@ Field detection is Proton Pass's engine, vendored as one file in
   Passwords, generated password previews and one-time codes are filled
   in native forms only when all declared routes use POST. Username-only
   steps and field groups without a native form remain supported.
+  For an ordinary login with a visible password field and a single form owner,
+  if both method and action are absent, the destination is the current URL
+  and no submitter overrides exist, the extension sets the live form method
+  to POST immediately before filling. It rechecks the destination and fields
+  before writing and leaves POST in place. Explicit GET remains blocked for
+  passwords.
 - `content.js`: the 99passwords icon in login and identity fields (on focus or hover) and a dropdown under the
   field: the site's saved logins by name and username (pick one with the mouse
   or arrow keys and Enter to fill it), "Generate a strong password" (fills it at once, then opens Create Login to save it) on
