@@ -66,7 +66,7 @@ if (!globalThis.__p99) {
   const targets = new Map();
   let selection;
   const formProperty = (form, name) => Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, name).get.call(form);
-  const formDestination = (form, sensitive) => {
+  const formDestination = (form, sensitive, allowImplicit = false) => {
     // Named controls can shadow form properties. Use the native accessors.
     const action = formProperty(form, "action");
     const method = formProperty(form, "method");
@@ -81,6 +81,11 @@ if (!globalThis.__p99) {
       routes.push([el.hasAttribute("formaction") ? el.formAction : action,
         el.hasAttribute("formmethod") ? el.formMethod : method]);
     }
+    // Never treat an explicit GET, action or submit override as an omitted method.
+    if (allowImplicit && method === "get" && routes.length === 1 &&
+        !Element.prototype.hasAttribute.call(form, "method") &&
+        !Element.prototype.hasAttribute.call(form, "action") &&
+        action === location.href) return "implicit";
     return routes.every(([action, method]) => {
       if (sensitive && method !== "post") return false;
       try {
@@ -171,8 +176,11 @@ if (!globalThis.__p99) {
       const fields = (mode === "identity" ? identity : target.fields)
         .map(({ el }) => ({ el, owner: el.form, type: el.type }));
       const sensitive = mode !== "username" && mode !== "identity";
-      const destinations = [...new Set(fields.map(f => f.owner).filter(Boolean))]
-        .map(form => ({ form, route: formDestination(form, sensitive) }));
+      const owners = [...new Set(fields.map(f => f.owner).filter(Boolean))];
+      const allowImplicit = mode === "login" && p.mode === "login" && !force &&
+        owners.length === 1 && p.passwords.length === 1 &&
+        els(target, p.passwords).some(el => el.form === owners[0] && el.type === "password" && visible(el));
+      const destinations = owners.map(form => ({ form, route: formDestination(form, sensitive, allowImplicit) }));
       if (destinations.some(({ route }) => route === null)) return null;
       targets.set(id, { target, identity, destinations, fields, sensitive, url: location.href });
       if (force === "save") return { mode, username, password: els(target, p.passwords).map(el => el.value).find(Boolean) || null };
@@ -186,9 +194,17 @@ if (!globalThis.__p99) {
       const { target: f, identity, destinations, fields, sensitive } = bound;
       if (!sensitive && (creds.password || creds.totp)) return false;
       const valid = () => location.href === bound.url && (!f.form || f.form.isConnected) &&
-        destinations.every(({ form, route }) => form.isConnected && formDestination(form, sensitive) === route) &&
+        destinations.every(({ form, route }) => form.isConnected && formDestination(form, sensitive, route === "implicit") === route) &&
         fields.every(({ el, owner, type }) => el.isConnected && el.form === owner && el.type === type);
       if (!valid()) return false;
+      const implicit = destinations.find(d => d.route === "implicit");
+      if (implicit) {
+        if (!creds.password || creds.signup || creds.identity || !els(f, f.plan.passwords).some(visible)) return false;
+        // Leave POST in place while credentials may remain in the document.
+        Element.prototype.setAttribute.call(implicit.form, "method", "post");
+        implicit.route = JSON.stringify([[bound.url, "post"]]);
+        if (!valid()) return false;
+      }
       const write = (el, value) => {
         if (valid() && fields.some(field => field.el === el) && visible(el)) setAny(el, value);
       };
@@ -201,6 +217,7 @@ if (!globalThis.__p99) {
         return true;
       }
       if (creds.username && p.username !== null && !f.fields[p.username].el.value) write(f.fields[p.username].el, creds.username);
+      if (implicit && !valid()) return false;
       // A signup fills every password field of the form (password and confirmation).
       const all = f.fields.map((x, i) => i).filter(i => ["password", "new-password"].includes(f.fields[i].type));
       if (creds.password) for (const el of els(f, creds.signup ? all : p.passwords)) write(el, creds.password);

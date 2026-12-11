@@ -686,7 +686,7 @@ Chromium. Only Chromium supplies the optional favicon from its browser cache.
 
 Extension to app:
 - `{"type":"cancel","req_id":"r1"}` when the extension gives up (3 min timeout).
-- `{"type":"hello","ext_version":"1.0.6"}` → `{"type":"hello","app_version":"…","locked":true}`
+- `{"type":"hello","ext_version":"1.0.7"}` → `{"type":"hello","app_version":"…","locked":true}`
 - `{"type":"open","req_id":"o1"}` opens the desktop panel and replies
   `{"type":"opened","req_id":"o1"}` once it is shown. The extension sends
   this from the explicit **Open 99passwords** menu action in a top-frame
@@ -767,6 +767,12 @@ Extension to app:
   declared submitter action and method overrides, including controls
   associated from outside the form. Passwords, generated-password previews
   and one-time codes require POST on all declared routes in a native form.
+  For an ordinary login with a visible password field and a single form owner,
+  if both method and action are absent, the destination is the current URL
+  and no submitter overrides exist, the extension sets the live form method
+  to POST immediately before filling. It rechecks the destination and fields
+  before writing and leaves POST in place. Explicit GET remains blocked for
+  passwords.
   Same-origin username-only fills can use GET. For a group without a
   native form the extension checks the bound fields and their ownership.
   Identity fill stays within the selected group. The destination page can

@@ -358,11 +358,11 @@ dependencies = [
 
 [[package]]
 name = "p99-bridge"
-version = "1.0.6"
+version = "1.0.7"
 
 [[package]]
 name = "p99-cli"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "p99-core",
  "p99-pcsc",
@@ -370,7 +370,7 @@ dependencies = [
 
 [[package]]
 name = "p99-core"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "aes",
  "argon2",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "p99-ffi"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "chacha20poly1305",
  "hkdf",
@@ -403,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "p99-pcsc"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "p99-core",
  "zeroize",
